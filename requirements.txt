@@ -1,0 +1,4 @@
+numpy>=1.26,<3
+pyglet>=2.1,<3
+tensorflow>=2.16,<2.22
+
