@@ -59,19 +59,47 @@ Training rotates deterministically through:
 - `tracks/train/oval.json`
 - `tracks/train/rectangle.json`
 
-`tracks/eval/held_out_s_bend.json` is never selected by the default training configuration. It is reserved for transfer evaluation. Custom editor tracks demonstrate environment extensibility; trained policies are not claimed to generalize to every custom geometry.
+`tracks/eval/held_out_s_bend.json` is never selected by training or best-checkpoint validation. It is evaluated only after model selection and is explicitly rejected if passed to the validation code. Custom editor tracks demonstrate environment extensibility; trained policies are not claimed to generalize to every custom geometry.
+
+`python validate_tracks.py` verifies that curated gates are non-zero, ordered at distinct positions, remain inside bounds, and connect opposing boundary polylines. This prevents a legal corridor gap from bypassing a logical checkpoint.
 
 ## DQN mechanics
 
 The implementation uses an online Q-network, periodically synchronized target network, fixed-capacity replay ring buffer, uniform minibatch sampling, Huber loss, Adam, discounted bootstrap targets, and epsilon-greedy exploration. Inference calls always set `explore=False`.
 
-Each checkpoint directory contains:
+Training keeps two checkpoint roles under each run:
 
-- `online.keras` and `target.keras`;
-- `replay.npz`, including replay contents and sampling RNG state; and
-- `agent_state.json`, including configuration, epsilon, counters, agent RNG state, and next episode.
+- `checkpoint/latest/` is resumable. It contains online and target models, optimizer state, replay contents and sampling RNG, epsilon, agent RNG, counters, next episode, and current selection state.
+- `checkpoint/best/` is for inference, evaluation, and playback. It contains the strongest validated online policy and transparent selection metadata, without duplicating replay memory.
 
-Keras persists online-network optimizer state. Training also writes `metadata.json`, `summary.json`, and append-only `training_metrics.csv`. `Ctrl+C` saves the last completed episode in `finally` and prints the checkpoint path.
+Keras persists latest-checkpoint optimizer state. Training also writes `metadata.json`, `summary.json`, append-only `training_metrics.csv`, and `validation_metrics.csv`. `Ctrl+C` saves the last completed episode in `finally` and prints both checkpoint paths.
+
+## Best-policy selection
+
+Every 25 completed episodes by default—and at the final episode—the current greedy policy runs one fixed nominal-start validation episode on each of the three training tracks. Validation never explores, learns, samples replay, changes epsilon, or mutates counters.
+
+Policies are ranked lexicographically by:
+
+1. completion rate;
+2. mean maximum track progress;
+3. mean episode reward; and
+4. lower mean successful-completion steps as a tie-breaker.
+
+An improvement replaces `checkpoint/best`; `checkpoint/latest` continues to represent the most recent resumable training state. Optional `--early-stopping-patience N` stops after `N` validation intervals without improvement and is disabled by default. Held-out nominal or robustness performance never participates in this decision.
+
+## Nominal and robustness evaluation
+
+Nominal evaluation uses the exact track start and a deterministic greedy DQN. Repeated runs therefore produce the same trajectory by design.
+
+Robustness evaluation keeps the same deterministic policy but changes its initial observation through seeded conservative perturbations:
+
+- longitudinal offset: at most 10 pixels;
+- lateral offset: at most 20 pixels; and
+- heading offset: at most 5 degrees.
+
+Candidates are rejected deterministically if the vehicle rectangle intersects track geometry/bounds or if the position has advanced too far toward the first gate. The accepted scenario seed, coordinates, offsets, and heading are recorded. The same track/seed produces the same start for both DQN variants and the random baseline. Random-policy action RNG uses a separate recorded seed.
+
+Robustness results use separate `training_robustness` and `held_out_robustness` categories; they are never mixed into nominal aggregates.
 
 ## Metric definitions
 
@@ -103,11 +131,13 @@ Track progress is continuous within the current leg. If `N` ordered gates includ
 | --- | --- |
 | Completion rate | Completed episodes divided by evaluated episodes. |
 | Mean / median track progress | Mean or median episode `max_progress`. |
+| Worst-case track progress | Minimum episode `max_progress` in a robustness group. |
 | Collision rate | Collision-terminated episodes divided by evaluated episodes. |
 | Stall rate | Stall-truncated episodes divided by evaluated episodes. |
 | Mean episode reward | Mean cumulative reward across episodes. |
 | Mean episode length | Mean action count across episodes. |
 | Mean successful completion steps | Mean step count only among completed episodes; `null` if none complete. |
+| Simulated completion time | Successful steps multiplied by the fixed environment timestep (`1/30` second). This is simulated track time, not training wall-clock time. |
 
 Results are reported separately for represented training tracks and the held-out S-bend, plus an overall aggregate.
 
@@ -128,7 +158,8 @@ Run tests and a smoke experiment:
 
 ```powershell
 python -m pytest -q
-python compare.py --profile smoke --seeds 7 --evaluation-seeds 101 --episodes-per-track 1 --device cpu --output results/smoke-validation
+python validate_tracks.py
+python compare.py --profile smoke --seeds 7 --evaluation-seeds 101 --robustness-seeds 401 --episodes-per-track 1 --device cpu --output results/smoke-validation
 ```
 
 Measure this machine before selecting a budget:
@@ -138,10 +169,16 @@ python devices.py --device auto
 python benchmark.py --variant track_aware --steps 2000 --project-steps 1000000 --device auto
 ```
 
+Rerun the revised short comparison before the portfolio budget:
+
+```powershell
+python compare.py --profile short --seeds 7 --evaluation-seeds 101 202 303 --robustness-seeds 401 402 403 --episodes-per-track 3 --device auto --output results/revised-short-experiment
+```
+
 Run the recommended three-seed portfolio comparison:
 
 ```powershell
-python compare.py --profile portfolio --seeds 7 17 27 --evaluation-seeds 101 202 303 --episodes-per-track 3 --device auto --output results/portfolio-experiment
+python compare.py --profile portfolio --seeds 7 17 27 --evaluation-seeds 101 202 303 --robustness-seeds 401 402 403 --episodes-per-track 3 --device auto --output results/portfolio-experiment
 ```
 
 The comparison runner resumes any constituent run containing an incomplete checkpoint. To extend or resume one run directly:
@@ -156,7 +193,14 @@ Regenerate reports after evaluation data exists:
 python compare.py --output results/portfolio-experiment --report-only
 ```
 
-Expected experiment outputs are `experiment_config.json`, per-run metadata/checkpoints/training CSVs, `evaluation_metrics.csv`, `summary.json`, `comparison.md`, and three charts under `charts/`.
+Evaluate one selected model separately:
+
+```powershell
+python evaluate.py --checkpoint results/portfolio-experiment/runs/track_aware-seed-7/checkpoint/best --split held_out --seeds 101 202 303 --episodes-per-track 3 --device auto --output results/track-aware-held-out-nominal
+python evaluate.py --checkpoint results/portfolio-experiment/runs/track_aware-seed-7/checkpoint/best --split held_out --seeds 401 402 403 404 405 --episodes-per-track 5 --robustness --device auto --output results/track-aware-held-out-robustness
+```
+
+Expected experiment outputs are `experiment_config.json`, per-run metadata/latest+best checkpoints/training+validation CSVs, nominal and robustness `evaluation_metrics.csv`, `summary.json`, `comparison.md`, and reward, progress, completion, and validation-performance charts under `charts/`.
 
 ## Results
 

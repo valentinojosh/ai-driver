@@ -12,10 +12,11 @@ Smoke runs validate the pipeline, not driving performance; measured conclusions 
 - Shared manual and agent vehicle physics with movement substeps to prevent collision tunneling
 - Eight normalized ray sensors, ordered checkpoints, continuous track progress, collision detection, and stall termination
 - Integrated Pyglet manual driving and track editor with start-heading, finish, checkpoints, smoothing, undo, and save/load
-- TensorFlow/Keras DQN with online and target networks, replay memory, epsilon-greedy exploration, and resumable checkpoints
+- TensorFlow/Keras DQN with online and target networks, replay memory, epsilon-greedy exploration, and resumable latest checkpoints
+- Periodic training-track validation that preserves the strongest greedy policy as a separate best checkpoint
 - Controlled sensor-only and track-aware observation variants
 - Three curated training tracks and one excluded held-out S-bend
-- Seeded random-policy baseline and deterministic DQN evaluation
+- Seeded random-policy baseline, nominal deterministic evaluation, and collision-checked robustness scenarios
 - CSV/JSON metrics, Markdown comparison reports, and selected charts
 - Device reporting and measured-throughput projection
 
@@ -43,6 +44,9 @@ flowchart LR
     Replay --> Train["Minibatch updates"]
     Target["Target network"] --> Train
     Train --> DQN
+    Train --> Latest["Latest resumable checkpoint"]
+    DQN --> Validation["Training-track validation"]
+    Validation --> Best["Best inference checkpoint"]
     Env --> Pyglet["Manual / policy playback"]
     Metrics["CSV + JSON metrics"] --> Report["Comparison report + charts"]
 ```
@@ -67,8 +71,9 @@ On Linux or WSL2, activate with `source .venv/bin/activate`.
 
 ```powershell
 python -m pytest -q
+python validate_tracks.py
 python devices.py --device auto
-python compare.py --profile smoke --seeds 7 --evaluation-seeds 101 --episodes-per-track 1 --device cpu --output results/smoke-validation
+python compare.py --profile smoke --seeds 7 --evaluation-seeds 101 --robustness-seeds 401 --episodes-per-track 1 --device cpu --output results/smoke-validation
 ```
 
 The smoke profile proves that experience reaches replay, weights update, target synchronization runs, checkpoints reload, evaluation executes, and reports generate. It is deliberately too small for performance conclusions.
@@ -86,13 +91,19 @@ This reports measured environment steps/second, training updates/second, and a p
 One development run:
 
 ```powershell
-python train.py --variant track_aware --profile short --seed 7 --device auto --run-dir results/runs/track-aware-short-seed-7
+python train.py --variant track_aware --profile short --seed 7 --validation-every 25 --device auto --run-dir results/runs/track-aware-short-seed-7
+```
+
+Revised one-seed short comparison with nominal and robustness evaluation:
+
+```powershell
+python compare.py --profile short --seeds 7 --evaluation-seeds 101 202 303 --robustness-seeds 401 402 403 --episodes-per-track 3 --device auto --output results/revised-short-experiment
 ```
 
 The portfolio experiment runs both DQN variants across three seeds, evaluates the random baseline, evaluates training and held-out tracks, and generates the report:
 
 ```powershell
-python compare.py --profile portfolio --seeds 7 17 27 --evaluation-seeds 101 202 303 --episodes-per-track 3 --device auto --output results/portfolio-experiment
+python compare.py --profile portfolio --seeds 7 17 27 --evaluation-seeds 101 202 303 --robustness-seeds 401 402 403 --episodes-per-track 3 --device auto --output results/portfolio-experiment
 ```
 
 The runner recognizes completed runs and resumes checkpoints for incomplete constituent runs.
@@ -105,10 +116,16 @@ Resume a specific interrupted run, extending its episode budget if required:
 python train.py --resume results/runs/track-aware-short-seed-7 --episodes 500 --device auto
 ```
 
-Evaluate a checkpoint deterministically on the held-out track:
+Evaluate the selected best checkpoint deterministically from the nominal held-out start:
 
 ```powershell
-python evaluate.py --checkpoint results/runs/track-aware-short-seed-7/checkpoint --split held_out --seeds 101 202 303 --episodes-per-track 3 --device auto --output results/held-out-evaluation
+python evaluate.py --checkpoint results/runs/track-aware-short-seed-7/checkpoint/best --split held_out --seeds 101 202 303 --episodes-per-track 3 --device auto --output results/held-out-nominal
+```
+
+Evaluate deterministic policy adaptability from safe seeded start perturbations:
+
+```powershell
+python evaluate.py --checkpoint results/runs/track-aware-short-seed-7/checkpoint/best --split held_out --seeds 401 402 403 404 405 --episodes-per-track 5 --robustness --device auto --output results/held-out-robustness
 ```
 
 Evaluate the random baseline:
@@ -140,11 +157,14 @@ python -m ai_driver.editor --output tracks/custom/my-track.json
 Deterministic trained-agent playback with ray visualization and telemetry:
 
 ```powershell
-python main.py --track tracks/eval/held_out_s_bend.json --model results/portfolio-experiment/runs/sensor_only-seed-7/checkpoint --variant sensor_only
-python main.py --track tracks/eval/held_out_s_bend.json --model results/portfolio-experiment/runs/track_aware-seed-7/checkpoint --variant track_aware
+python main.py --track tracks/eval/held_out_s_bend.json --model results/portfolio-experiment/runs/sensor_only-seed-7/checkpoint/best --variant sensor_only
+python main.py --track tracks/eval/held_out_s_bend.json --model results/portfolio-experiment/runs/track_aware-seed-7/checkpoint/best --variant track_aware
+python main.py --track tracks/eval/held_out_s_bend.json --model results/portfolio-experiment/runs/track_aware-seed-7/checkpoint/best --variant track_aware --robustness --scenario-seed 402
 ```
 
 Use `A` to toggle AI/manual control, `D` to toggle rays, `R` to reset, arrow keys to drive, and Space to brake.
+
+Nominal evaluation deliberately repeats the same trajectory: both the start and greedy policy are deterministic. Robustness mode varies only the safe starting pose while leaving the policy greedy, so different trajectories measure observation-driven adaptation rather than injected exploration noise.
 
 ## Device behavior on Windows
 
@@ -162,6 +182,7 @@ evaluate.py    deterministic DQN or random-policy evaluation CLI
 compare.py     multi-seed controlled experiment and reporting
 benchmark.py   measured local throughput and runtime projection
 devices.py     TensorFlow device report
+validate_tracks.py  curated gate/boundary validation
 ```
 
 Generated checkpoints, raw metrics, results, and plots are ignored by Git. Selected validated results can be promoted into public documentation after the final local experiment.
