@@ -8,7 +8,8 @@ pytest.importorskip("tensorflow")
 from ai_driver.app import DrivingApplication
 from ai_driver.dqn import DQNAgent, DQNConfig
 from ai_driver.environment import DrivingEnv
-from ai_driver.runtime import TRAIN_TRACKS
+from ai_driver.runtime import FINAL_BLIND_TRACKS, TRAIN_TRACKS
+from main import ensure_playback_allowed
 
 
 def test_playback_loader_uses_deterministic_checkpoint(tmp_path) -> None:
@@ -39,3 +40,11 @@ def test_playback_initializes_requested_robustness_scenario() -> None:
     assert application.scenario.seed == 731
     assert application.scenario.position_offset > 0.0
     assert not application.env.pose_collides(application.env.state)
+
+
+def test_blind_final_playback_requires_explicit_opt_in(tmp_path) -> None:
+    track = FINAL_BLIND_TRACKS[0]
+    model = tmp_path / "placeholder-checkpoint"
+    with pytest.raises(SystemExit, match="requires --include-final-test"):
+        ensure_playback_allowed(track, model, False)
+    ensure_playback_allowed(track, model, True)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -11,9 +12,10 @@ pytest.importorskip("tensorflow")
 from ai_driver.dqn import DQNAgent, DQNConfig
 from ai_driver.evaluation import aggregate, evaluate_agent, evaluate_policy, random_policy, write_evaluation
 from ai_driver.reporting import generate_report
-from ai_driver.runtime import HELD_OUT_TRACKS, TRAIN_TRACKS
+from ai_driver.runtime import DEVELOPMENT_TRACKS, FINAL_BLIND_TRACKS, TRAIN_TRACKS, ensure_evaluation_split
 from ai_driver.training import TrainingConfig, best_checkpoint_path, latest_checkpoint_path, train, write_training_row
 from ai_driver.validation import ensure_training_only, run_validation, validation_rank
+import compare
 
 
 def test_training_metric_serialization(tmp_path) -> None:
@@ -28,10 +30,10 @@ def test_training_metric_serialization(tmp_path) -> None:
 
 def test_evaluation_aggregation_has_precise_rates() -> None:
     rows = [
-        {"split": "held_out", "completed": True, "collision": False, "stalled": False, "max_progress": 1.0, "episode_reward": 5, "episode_steps": 10, "successful_steps": 10},
-        {"split": "held_out", "completed": False, "collision": True, "stalled": False, "max_progress": 0.5, "episode_reward": -2, "episode_steps": 20, "successful_steps": ""},
+        {"split": "development", "completed": True, "collision": False, "stalled": False, "max_progress": 1.0, "episode_reward": 5, "episode_steps": 10, "successful_steps": 10},
+        {"split": "development", "completed": False, "collision": True, "stalled": False, "max_progress": 0.5, "episode_reward": -2, "episode_steps": 20, "successful_steps": ""},
     ]
-    summary = aggregate(rows)["held_out"]
+    summary = aggregate(rows)["development"]
     assert summary["completion_rate"] == 0.5
     assert summary["mean_track_progress"] == 0.75
     assert summary["collision_rate"] == 0.5
@@ -89,8 +91,9 @@ def test_headless_training_and_resume_write_metrics(tmp_path) -> None:
     summary = train(first, run, quiet=True)
     assert summary["environment_steps"] == 2
     assert summary["training_updates"] == 1
-    assert all(str(track) not in summary["training_tracks"] for track in HELD_OUT_TRACKS)
-    assert summary["held_out_tracks"] == [str(track) for track in HELD_OUT_TRACKS]
+    assert all(str(track) not in summary["training_tracks"] for track in DEVELOPMENT_TRACKS)
+    assert summary["development_tracks"] == [str(track) for track in DEVELOPMENT_TRACKS]
+    assert summary["final_blind_tracks"] == [str(track) for track in FINAL_BLIND_TRACKS]
     resumed = train(TrainingConfig(**{**first.__dict__, "episodes": 2}), run, resume=True, quiet=True)
     assert resumed["completed_episodes"] == 2
     with (run / "training_metrics.csv").open(newline="", encoding="utf-8") as stream:
@@ -121,9 +124,70 @@ def test_validation_is_greedy_deterministic_and_does_not_mutate_agent() -> None:
     assert all(np.array_equal(old, new) for old, new in zip(weights, agent.online_network.get_weights()))
 
 
-def test_validation_rejects_held_out_selection() -> None:
-    with pytest.raises(ValueError, match="Held-out"):
-        ensure_training_only([HELD_OUT_TRACKS[0]])
+@pytest.mark.parametrize("track", (DEVELOPMENT_TRACKS[0], FINAL_BLIND_TRACKS[0]))
+def test_training_and_model_selection_reject_nontraining_tracks(track) -> None:
+    with pytest.raises(ValueError, match="Only curated training tracks"):
+        ensure_training_only([track])
+
+
+def test_evaluation_split_labels_cannot_hide_final_track() -> None:
+    with pytest.raises(ValueError, match="do not belong"):
+        ensure_evaluation_split([FINAL_BLIND_TRACKS[0]], "development")
+    ensure_evaluation_split(FINAL_BLIND_TRACKS, "final_blind")
+
+
+@pytest.mark.parametrize("profile", ("smoke", "short"))
+def test_ordinary_comparisons_exclude_blind_final_track(profile) -> None:
+    del profile
+    splits = compare.evaluation_splits()
+    assert [name for name, _ in splits] == ["training", "development"]
+    assert all(FINAL_BLIND_TRACKS[0] not in tracks for _, tracks in splits)
+
+
+def test_explicit_final_test_opt_in_adds_blind_split() -> None:
+    splits = dict(compare.evaluation_splits(include_final_test=True))
+    assert splits["final_blind"] == FINAL_BLIND_TRACKS
+
+
+def test_comparison_finishes_all_training_before_evaluation(tmp_path, monkeypatch) -> None:
+    events = []
+    episode_counts = []
+    args = SimpleNamespace(
+        profile="smoke",
+        seeds=[7],
+        evaluation_seeds=[101, 202, 303],
+        robustness_seeds=[401, 402, 403, 404, 405],
+        episodes_per_track=3,
+        robustness_episodes_per_track=5,
+        device="cpu",
+        output=tmp_path,
+        include_final_test=False,
+        report_only=False,
+    )
+    monkeypatch.setattr(compare, "parse_args", lambda: args)
+    monkeypatch.setattr(compare, "select_device", lambda choice: ("/CPU:0", {}))
+    monkeypatch.setattr(compare, "print_device_report", lambda report: None)
+    monkeypatch.setattr(
+        compare,
+        "profile_config",
+        lambda variant, profile, seed, device: SimpleNamespace(
+            variant=variant, episodes=1, max_episode_steps=2
+        ),
+    )
+    monkeypatch.setattr(compare, "train", lambda config, run, resume: events.append(f"train:{config.variant}"))
+
+    def fake_evaluate_agent(*args, **kwargs):
+        events.append("evaluate")
+        episode_counts.append(kwargs["episodes_per_track"])
+        return []
+
+    monkeypatch.setattr(compare, "evaluate_agent", fake_evaluate_agent)
+    monkeypatch.setattr(compare, "evaluate_policy", lambda *args, **kwargs: [])
+    monkeypatch.setattr(compare, "generate_report", lambda output: {})
+    compare.main()
+    assert events[:2] == ["train:sensor_only", "train:track_aware"]
+    assert events[2:] and all(event == "evaluate" for event in events[2:])
+    assert episode_counts == [3, 5, 3, 5] * 2
 
 
 def test_validation_ranking_is_lexicographic() -> None:
@@ -185,4 +249,5 @@ def test_comparison_report_generation(tmp_path) -> None:
     summary = generate_report(tmp_path)
     assert summary["training_efficiency"]["sensor_only-seed-7"]["episodes_to_75_percent_progress"] == 1
     assert (tmp_path / "comparison.md").exists()
+    assert "Blind final generalization" not in (tmp_path / "comparison.md").read_text(encoding="utf-8")
     assert (tmp_path / "charts" / "reward-vs-steps.png").exists()

@@ -8,7 +8,7 @@ from typing import Any
 
 from .dqn import DQNAgent
 from .evaluation import aggregate, evaluate_policy
-from .runtime import HELD_OUT_TRACKS
+from .runtime import TRAIN_TRACKS
 
 VALIDATION_FIELDS = (
     "training_episode",
@@ -26,10 +26,10 @@ VALIDATION_FIELDS = (
 
 
 def ensure_training_only(tracks: tuple[Path, ...] | list[Path]) -> None:
-    held_out = {path.resolve() for path in HELD_OUT_TRACKS}
-    leaked = [path for path in tracks if path.resolve() in held_out]
+    training = {path.resolve() for path in TRAIN_TRACKS}
+    leaked = [path for path in tracks if path.resolve() not in training]
     if leaked:
-        raise ValueError(f"Held-out tracks cannot be used for model selection: {leaked}")
+        raise ValueError(f"Only curated training tracks may be used for training or model selection: {leaked}")
 
 
 def run_validation(

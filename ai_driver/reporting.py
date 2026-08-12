@@ -84,20 +84,42 @@ def generate_report(experiment_directory: Path) -> dict[str, Any]:
         "",
         "All DQN variants use equal budgets, tracks, seeds, rewards, actions, hidden layers, replay strategy, and target-network strategy. Only the observation input differs.",
         "",
-        "## Final evaluation",
+        "## Evaluation results",
         "",
-        "| Policy | Split | Episodes | Completion | Mean progress | Collision | Stall | Mean reward |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    for policy, splits in evaluation.items():
-        for split, values in splits.items():
-            if split.endswith("overall"):
-                continue
+    sections = (
+        ("Training performance", ("training", "training_robustness")),
+        (
+            "Development generalization",
+            ("development", "held_out", "development_robustness", "held_out_robustness"),
+        ),
+        ("Blind final generalization", ("final_blind", "final_blind_robustness")),
+    )
+    for heading, split_names in sections:
+        available = [
+            (policy, split, splits[split])
+            for policy, splits in evaluation.items()
+            for split in split_names
+            if split in splits
+        ]
+        if not available:
+            continue
+        lines.extend(
+            [
+                f"### {heading}",
+                "",
+                "| Policy | Mode | Episodes | Completion | Mean progress | Collision | Stall | Mean reward |",
+                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for policy, split, values in available:
+            mode = "robustness" if split.endswith("_robustness") else "nominal"
             lines.append(
-                f"| {policy} | {split} | {values['episodes']} | {values['completion_rate']:.1%} | "
+                f"| {policy} | {mode} | {values['episodes']} | {values['completion_rate']:.1%} | "
                 f"{values['mean_track_progress']:.1%} | {values['collision_rate']:.1%} | "
                 f"{values['stall_rate']:.1%} | {values['mean_episode_reward']:.2f} |"
             )
+        lines.append("")
     lines.extend(["", "## Training efficiency", "", "The 75% threshold uses maximum ordered-gate track progress within an episode.", ""])
     for run, values in training.items():
         lines.append(f"- **{run}:** `{json.dumps(values)}`")
@@ -106,7 +128,7 @@ def generate_report(experiment_directory: Path) -> dict[str, Any]:
             "",
             "## Best-policy selection",
             "",
-            "Best checkpoints are selected only by fixed nominal-start validation on training tracks. The held-out S-bend is excluded.",
+            "Best checkpoints are selected only by fixed nominal-start validation on the three training tracks. Development tracks and the explicitly gated blind final circuit are excluded.",
             "",
             "| Run | Best episode | Best step | Latest episode | Final worse than best |",
             "| --- | ---: | ---: | ---: | --- |",
@@ -160,7 +182,7 @@ def _write_charts(
 
     labels, values = [], []
     for policy, splits in evaluation.items():
-        for split in ("training", "held_out"):
+        for split in ("training", "development", "held_out", "final_blind"):
             if split in splits:
                 labels.append(f"{policy}\n{split}")
                 values.append(splits[split]["completion_rate"])

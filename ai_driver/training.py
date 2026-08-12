@@ -15,8 +15,8 @@ import numpy as np
 
 from .dqn import DQNAgent, DQNConfig, ObservationVariant
 from .environment import DrivingEnv
-from .runtime import HELD_OUT_TRACKS, TRAIN_TRACKS, DeviceChoice, git_commit, print_device_report, select_device
-from .validation import run_validation, validation_rank, write_validation_row
+from .runtime import DEVELOPMENT_TRACKS, FINAL_BLIND_TRACKS, TRAIN_TRACKS, DeviceChoice, git_commit, print_device_report, select_device
+from .validation import ensure_training_only, run_validation, validation_rank, write_validation_row
 
 TRAINING_FIELDS = (
     "episode",
@@ -137,6 +137,7 @@ def train(
 ) -> dict[str, Any]:
     if not config.tracks:
         raise ValueError("At least one training track is required")
+    ensure_training_only(config.tracks)
     if config.validation_every <= 0 or config.checkpoint_every <= 0:
         raise ValueError("Checkpoint and validation intervals must be positive")
     run_directory.mkdir(parents=True, exist_ok=True)
@@ -188,7 +189,9 @@ def train(
         "status": "running",
         "variant": config.variant,
         "training_tracks": [str(path) for path in config.tracks],
-        "held_out_tracks": [str(path) for path in HELD_OUT_TRACKS],
+        "development_tracks": [str(path) for path in DEVELOPMENT_TRACKS],
+        "held_out_tracks": [str(path) for path in DEVELOPMENT_TRACKS],
+        "final_blind_tracks": [str(path) for path in FINAL_BLIND_TRACKS],
         "seed": config.seed,
         "episode_budget": config.episodes,
         "max_episode_steps": config.max_episode_steps,
@@ -197,7 +200,9 @@ def train(
         "validation_seed": config.validation_seed,
         "early_stopping_patience": config.early_stopping_patience,
         "model_selection_tracks": [str(path) for path in config.tracks],
+        "model_selection_uses_development_tracks": False,
         "model_selection_uses_held_out_tracks": False,
+        "model_selection_uses_final_blind_tracks": False,
         "best_checkpoint_ranking": [
             "completion_rate",
             "mean_track_progress",
@@ -260,7 +265,9 @@ def train(
                     "validation_tracks": [str(path) for path in config.tracks],
                     "validation_metrics": metrics,
                     "validation_rank": list(rank),
+                    "development_used_for_selection": False,
                     "held_out_used_for_selection": False,
+                    "final_blind_used_for_selection": False,
                 },
             )
         else:

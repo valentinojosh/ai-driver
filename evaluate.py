@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 
 from ai_driver.evaluation import evaluate_agent, evaluate_policy, random_policy, write_evaluation
-from ai_driver.runtime import HELD_OUT_TRACKS, ROOT, TRAIN_TRACKS, print_device_report, resolve_paths, select_device
+from ai_driver.runtime import ROOT, ensure_evaluation_split, evaluation_tracks, print_device_report, resolve_paths, select_device
 
 
 def parse_args() -> argparse.Namespace:
@@ -14,7 +14,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--random", action="store_true", help="Evaluate a non-learning random policy")
     parser.add_argument("--tracks", type=Path, nargs="+")
-    parser.add_argument("--split", choices=("training", "held_out"), default="held_out")
+    parser.add_argument(
+        "--split",
+        choices=("training", "development", "held_out", "final_blind"),
+        default="development",
+        help="Use final_blind only for the deliberately unblinded final evaluation",
+    )
     parser.add_argument("--seeds", type=int, nargs="+", default=[101, 202, 303])
     parser.add_argument("--episodes-per-track", type=int, default=3)
     parser.add_argument("--max-episode-steps", type=int, default=1_500)
@@ -29,7 +34,11 @@ def main() -> None:
     args = parse_args()
     if not args.random and args.checkpoint is None:
         raise SystemExit("Provide --checkpoint or --random")
-    tracks = resolve_paths(args.tracks or list(TRAIN_TRACKS if args.split == "training" else HELD_OUT_TRACKS))
+    tracks = resolve_paths(args.tracks or list(evaluation_tracks(args.split)))
+    try:
+        ensure_evaluation_split(tracks, args.split)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     output = args.output if args.output.is_absolute() else ROOT / args.output
     if args.random:
         rows = evaluate_policy(
