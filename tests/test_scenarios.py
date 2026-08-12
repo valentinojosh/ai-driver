@@ -6,7 +6,7 @@ pytest.importorskip("tensorflow")
 
 from ai_driver.environment import DrivingEnv
 from ai_driver.evaluation import evaluate_policy, random_policy
-from ai_driver.runtime import HELD_OUT_TRACKS, TRAIN_TRACKS
+from ai_driver.runtime import CURATED_TRACKS, DEVELOPMENT_TRACKS, TRAIN_TRACKS
 from ai_driver.scenarios import robustness_scenario
 from ai_driver.track import Gate, TrackData
 
@@ -36,7 +36,7 @@ def test_robustness_scenarios_are_reproducible_and_vary_by_seed() -> None:
 
 
 def test_robustness_starts_are_collision_free_on_all_curated_tracks() -> None:
-    for path in (*TRAIN_TRACKS, *HELD_OUT_TRACKS):
+    for path in CURATED_TRACKS:
         env = DrivingEnv(path)
         for seed in (401, 402, 403):
             scenario = robustness_scenario(env, seed)
@@ -51,10 +51,10 @@ def test_robustness_starts_are_collision_free_on_all_curated_tracks() -> None:
 
 def test_all_policies_receive_identical_robustness_starts() -> None:
     kwargs = {
-        "tracks": [HELD_OUT_TRACKS[0]],
+        "tracks": [DEVELOPMENT_TRACKS[0]],
         "seeds": [501, 502],
         "episodes_per_track": 2,
-        "split": "held_out",
+        "split": "development",
         "max_episode_steps": 2,
         "robustness": True,
     }

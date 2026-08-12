@@ -128,6 +128,20 @@ def validate_track(track: TrackData, *, require_gate_boundary_coverage: bool = F
         errors.append("track dimensions must be positive")
     if not (0.0 <= track.start[0] <= track.width and 0.0 <= track.start[1] <= track.height):
         errors.append("start must be inside track bounds")
+    for boundary_index, boundary in enumerate(track.boundaries, start=1):
+        segments = polyline_segments([boundary])
+        closed = len(boundary) > 2 and distance(boundary[0], boundary[-1]) <= 1e-6
+        for first_index, first in enumerate(segments):
+            for second_index in range(first_index + 2, len(segments)):
+                if closed and first_index == 0 and second_index == len(segments) - 1:
+                    continue
+                second = segments[second_index]
+                if segment_intersection(*first, *second) is not None:
+                    errors.append(f"boundary {boundary_index} self-intersects")
+                    break
+            else:
+                continue
+            break
     previous_center = track.start
     for index, gate in enumerate(track.gates, start=1):
         label = "finish" if index == len(track.gates) else f"checkpoint {index}"

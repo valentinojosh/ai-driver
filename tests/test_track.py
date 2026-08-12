@@ -4,7 +4,9 @@ import json
 
 import pytest
 
-from ai_driver.runtime import HELD_OUT_TRACKS, TRAIN_TRACKS
+from ai_driver.environment import DrivingEnv
+from ai_driver.geometry import point_segment_distance, polyline_segments
+from ai_driver.runtime import CURATED_TRACKS, DEVELOPMENT_TRACKS, FINAL_BLIND_TRACKS, TRAIN_TRACKS, track_split
 from ai_driver.track import Gate, TrackData, TrackProgress, load_track, validate_track
 
 
@@ -58,8 +60,50 @@ def test_legacy_track_json_remains_loadable(tmp_path) -> None:
 
 
 def test_all_curated_gates_span_opposing_boundaries() -> None:
-    for path in (*TRAIN_TRACKS, *HELD_OUT_TRACKS):
+    for path in CURATED_TRACKS:
         validate_track(load_track(path), require_gate_boundary_coverage=True)
+
+
+@pytest.mark.parametrize("paths, expected_split", ((DEVELOPMENT_TRACKS, "development"), (FINAL_BLIND_TRACKS, "final_blind")))
+def test_road_courses_parse_reset_and_have_twelve_checkpoints(paths, expected_split) -> None:
+    road_course = next(path for path in paths if path.stem.endswith("road_course"))
+    track = load_track(road_course)
+    assert len(track.checkpoints) == 12
+    assert track_split(road_course) == expected_split
+    observation, info = DrivingEnv(track).reset(seed=17)
+    assert observation.shape == (11,)
+    assert info["checkpoint_count"] == 13
+
+
+def _gate_boundary_indexes(track, gate) -> set[int]:
+    indexes = set()
+    for endpoint in (gate.start, gate.end):
+        distances = [
+            min(point_segment_distance(endpoint, *segment) for segment in polyline_segments([boundary]))
+            for boundary in track.boundaries
+        ]
+        indexes.add(min(range(len(distances)), key=distances.__getitem__))
+    return indexes
+
+
+@pytest.mark.parametrize("path", (*DEVELOPMENT_TRACKS, *FINAL_BLIND_TRACKS))
+def test_new_road_course_checkpoints_span_full_corridor(path) -> None:
+    track = load_track(path)
+    for checkpoint in track.checkpoints:
+        assert _gate_boundary_indexes(track, checkpoint) == {0, 1}
+
+
+@pytest.mark.parametrize("path", (*DEVELOPMENT_TRACKS, *FINAL_BLIND_TRACKS))
+def test_new_road_course_finish_spans_full_corridor(path) -> None:
+    track = load_track(path)
+    assert _gate_boundary_indexes(track, track.finish) == {0, 1}
+
+
+def test_validation_rejects_self_intersecting_boundary() -> None:
+    track = linear_track()
+    track.boundaries = [[(0, 0), (100, 100), (0, 100), (100, 0)]]
+    with pytest.raises(ValueError, match="self-intersects"):
+        validate_track(track)
 
 
 def test_chicane_second_gate_catches_previous_gap() -> None:
