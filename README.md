@@ -15,7 +15,7 @@ Smoke runs validate the pipeline, not driving performance; measured conclusions 
 - TensorFlow/Keras DQN with online and target networks, replay memory, epsilon-greedy exploration, and resumable latest checkpoints
 - Periodic training-track validation that preserves the strongest greedy policy as a separate best checkpoint
 - Controlled sensor-only and track-aware observation variants
-- Three curated training tracks and one excluded held-out S-bend
+- Three training tracks, two development-generalization tracks, and one explicitly gated blind final circuit
 - Seeded random-policy baseline, nominal deterministic evaluation, and collision-checked robustness scenarios
 - CSV/JSON metrics, Markdown comparison reports, and selected charts
 - Device reporting and measured-throughput projection
@@ -94,16 +94,16 @@ One development run:
 python train.py --variant track_aware --profile short --seed 7 --validation-every 25 --device auto --run-dir results/runs/track-aware-short-seed-7
 ```
 
-Revised one-seed short comparison with nominal and robustness evaluation:
+Revised one-seed short comparison with training and development evaluation. This command does not touch the blind final circuit:
 
 ```powershell
 python compare.py --profile short --seeds 7 --evaluation-seeds 101 202 303 --robustness-seeds 401 402 403 --episodes-per-track 3 --device auto --output results/revised-short-experiment
 ```
 
-The portfolio experiment runs both DQN variants across three seeds, evaluates the random baseline, evaluates training and held-out tracks, and generates the report:
+The final portfolio experiment runs both DQN variants across three seeds, completes all six training/model-selection runs, then evaluates the random baseline and explicitly unblinds the final circuit. Freeze the code and all track geometry before starting it:
 
 ```powershell
-python compare.py --profile portfolio --seeds 7 17 27 --evaluation-seeds 101 202 303 --robustness-seeds 401 402 403 --episodes-per-track 3 --device auto --output results/portfolio-experiment
+python compare.py --profile portfolio --seeds 7 17 27 --evaluation-seeds 101 202 303 --robustness-seeds 401 402 403 404 405 --episodes-per-track 3 --robustness-episodes-per-track 5 --include-final-test --device auto --output results/final-portfolio-experiment
 ```
 
 The runner recognizes completed runs and resumes checkpoints for incomplete constituent runs.
@@ -116,28 +116,28 @@ Resume a specific interrupted run, extending its episode budget if required:
 python train.py --resume results/runs/track-aware-short-seed-7 --episodes 500 --device auto
 ```
 
-Evaluate the selected best checkpoint deterministically from the nominal held-out start:
+Evaluate the selected best checkpoint on the development-generalization split:
 
 ```powershell
-python evaluate.py --checkpoint results/runs/track-aware-short-seed-7/checkpoint/best --split held_out --seeds 101 202 303 --episodes-per-track 3 --device auto --output results/held-out-nominal
+python evaluate.py --checkpoint results/runs/track-aware-short-seed-7/checkpoint/best --split development --seeds 101 202 303 --episodes-per-track 3 --device auto --output results/development-nominal
 ```
 
 Evaluate deterministic policy adaptability from safe seeded start perturbations:
 
 ```powershell
-python evaluate.py --checkpoint results/runs/track-aware-short-seed-7/checkpoint/best --split held_out --seeds 401 402 403 404 405 --episodes-per-track 5 --robustness --device auto --output results/held-out-robustness
+python evaluate.py --checkpoint results/runs/track-aware-short-seed-7/checkpoint/best --split development --seeds 401 402 403 404 405 --episodes-per-track 5 --robustness --device auto --output results/development-robustness
 ```
 
 Evaluate the random baseline:
 
 ```powershell
-python evaluate.py --random --split held_out --seeds 101 202 303 --episodes-per-track 3 --output results/random-held-out
+python evaluate.py --random --split development --seeds 101 202 303 --episodes-per-track 3 --output results/random-development
 ```
 
 Regenerate an existing comparative report without training:
 
 ```powershell
-python compare.py --output results/portfolio-experiment --report-only
+python compare.py --output results/final-portfolio-experiment --report-only
 ```
 
 ## Drive, edit, and watch
@@ -146,6 +146,8 @@ Manual driving:
 
 ```powershell
 python main.py --track tracks/train/oval.json
+python main.py --track tracks/eval/development_road_course.json
+python main.py --track tracks/final/final_road_course.json
 ```
 
 Track editor:
@@ -154,17 +156,19 @@ Track editor:
 python -m ai_driver.editor --output tracks/custom/my-track.json
 ```
 
-Deterministic trained-agent playback with ray visualization and telemetry:
+The legacy short experiment predates best/latest checkpoint separation. Its available checkpoints can be played on the development road course directly:
 
 ```powershell
-python main.py --track tracks/eval/held_out_s_bend.json --model results/portfolio-experiment/runs/sensor_only-seed-7/checkpoint/best --variant sensor_only
-python main.py --track tracks/eval/held_out_s_bend.json --model results/portfolio-experiment/runs/track_aware-seed-7/checkpoint/best --variant track_aware
-python main.py --track tracks/eval/held_out_s_bend.json --model results/portfolio-experiment/runs/track_aware-seed-7/checkpoint/best --variant track_aware --robustness --scenario-seed 402
+python main.py --track tracks/eval/development_road_course.json --model results/short-experiment/runs/sensor_only-seed-7/checkpoint --variant sensor_only
+python main.py --track tracks/eval/development_road_course.json --model results/short-experiment/runs/track_aware-seed-7/checkpoint --variant track_aware
+python main.py --track tracks/eval/development_road_course.json --model results/short-experiment/runs/track_aware-seed-7/checkpoint --variant track_aware --robustness --scenario-seed 402
 ```
 
 Use `A` to toggle AI/manual control, `D` to toggle rays, `R` to reset, arrow keys to drive, and Space to brake.
 
 Nominal evaluation deliberately repeats the same trajectory: both the start and greedy policy are deterministic. Robustness mode varies only the safe starting pose while leaving the policy greedy, so different trajectories measure observation-driven adaptation rather than injected exploration noise.
+
+The S-bend and development road course are excluded from training and model selection but may be inspected repeatedly during development. The final road course lives in a separate split. Ordinary smoke, short, playback, and evaluation commands cannot run a trained model on it implicitly: comparison requires `--include-final-test`, standalone evaluation requires `--split final_blind`, and playback requires `--include-final-test`. Manual human driving does not count as model evidence and remains available without an opt-in flag.
 
 ## Device behavior on Windows
 
@@ -175,7 +179,8 @@ CPU training is fully supported. Current TensorFlow releases do not provide norm
 ```text
 ai_driver/     simulation, DQN, training, evaluation, reporting, UI, and editor
 tracks/train/  three curated training tracks
-tracks/eval/   held-out S-bend used only for evaluation
+tracks/eval/   S-bend and development road course used for development generalization
+tracks/final/  blind final road course, explicitly gated from learned-policy evaluation
 tests/         deterministic environment, DQN, pipeline, and playback tests
 train.py       individual headless training and resume CLI
 evaluate.py    deterministic DQN or random-policy evaluation CLI
