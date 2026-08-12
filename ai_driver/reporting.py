@@ -1,0 +1,127 @@
+"""Aggregate experiment metrics into portable JSON, Markdown, and charts."""
+
+from __future__ import annotations
+
+import csv
+import json
+from collections import defaultdict
+from pathlib import Path
+from statistics import fmean
+from typing import Any
+
+from .evaluation import aggregate
+
+
+def _read_csv(path: Path) -> list[dict[str, str]]:
+    with path.open(newline="", encoding="utf-8") as stream:
+        return list(csv.DictReader(stream))
+
+
+def _training_efficiency(rows: list[dict[str, str]]) -> dict[str, Any]:
+    first_completion = next((row for row in rows if row["completed"] == "True"), None)
+    threshold = next((row for row in rows if float(row["max_progress"]) >= 0.75), None)
+    return {
+        "episodes_to_first_completion": int(first_completion["episode"]) + 1 if first_completion else None,
+        "environment_steps_to_first_completion": int(first_completion["environment_steps"]) if first_completion else None,
+        "episodes_to_75_percent_progress": int(threshold["episode"]) + 1 if threshold else None,
+        "environment_steps_to_75_percent_progress": int(threshold["environment_steps"]) if threshold else None,
+        "wall_clock_seconds_to_75_percent_progress": float(threshold["elapsed_seconds"]) if threshold else None,
+        "final_20_episode_mean_reward": fmean(float(row["episode_reward"]) for row in rows[-20:]),
+        "final_20_episode_mean_progress": fmean(float(row["max_progress"]) for row in rows[-20:]),
+    }
+
+
+def generate_report(experiment_directory: Path) -> dict[str, Any]:
+    training_files = sorted(experiment_directory.glob("runs/*/training_metrics.csv"))
+    evaluation_path = experiment_directory / "evaluation_metrics.csv"
+    evaluation_rows = _read_csv(evaluation_path) if evaluation_path.exists() else []
+    training: dict[str, Any] = {}
+    for path in training_files:
+        rows = _read_csv(path)
+        training[path.parent.name] = _training_efficiency(rows)
+    evaluation_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in evaluation_rows:
+        converted = dict(row)
+        for field in ("completed", "collision", "stalled"):
+            converted[field] = converted[field] == "True"
+        evaluation_groups[f"{row['policy']}:{row['variant']}"] .append(converted)
+    evaluation = {name: aggregate(rows) for name, rows in evaluation_groups.items()}
+    summary = {
+        "training_efficiency": training,
+        "evaluation": evaluation,
+        "progress_threshold_definition": "First completed episode with maximum ordered-gate track progress >= 0.75.",
+    }
+    (experiment_directory / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+    lines = [
+        "# AI Driver comparative experiment",
+        "",
+        "All DQN variants use equal budgets, tracks, seeds, rewards, actions, hidden layers, replay strategy, and target-network strategy. Only the observation input differs.",
+        "",
+        "## Final evaluation",
+        "",
+        "| Policy | Split | Episodes | Completion | Mean progress | Collision | Stall | Mean reward |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for policy, splits in evaluation.items():
+        for split, values in splits.items():
+            if split == "overall":
+                continue
+            lines.append(
+                f"| {policy} | {split} | {values['episodes']} | {values['completion_rate']:.1%} | "
+                f"{values['mean_track_progress']:.1%} | {values['collision_rate']:.1%} | "
+                f"{values['stall_rate']:.1%} | {values['mean_episode_reward']:.2f} |"
+            )
+    lines.extend(["", "## Training efficiency", "", "The 75% threshold uses maximum ordered-gate track progress within an episode.", ""])
+    for run, values in training.items():
+        lines.append(f"- **{run}:** `{json.dumps(values)}`")
+    (experiment_directory / "comparison.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _write_charts(experiment_directory, training_files, evaluation)
+    return summary
+
+
+def _write_charts(experiment_directory: Path, training_files: list[Path], evaluation: dict[str, Any]) -> None:
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        return
+    charts = experiment_directory / "charts"
+    charts.mkdir(exist_ok=True)
+    for metric, label, filename in (
+        ("episode_reward", "Episode reward", "reward-vs-steps.png"),
+        ("max_progress", "Maximum track progress", "progress-vs-steps.png"),
+    ):
+        figure, axis = plt.subplots(figsize=(8, 4.5))
+        for path in training_files:
+            rows = _read_csv(path)
+            x = [int(row["environment_steps"]) for row in rows]
+            raw = [float(row[metric]) for row in rows]
+            window = min(20, len(raw))
+            smooth = [fmean(raw[max(0, index - window + 1) : index + 1]) for index in range(len(raw))]
+            axis.plot(x, smooth, label=path.parent.name)
+        axis.set_xlabel("Environment steps")
+        axis.set_ylabel(label)
+        axis.grid(alpha=0.25)
+        axis.legend()
+        figure.tight_layout()
+        figure.savefig(charts / filename, dpi=160)
+        plt.close(figure)
+
+    labels, values = [], []
+    for policy, splits in evaluation.items():
+        for split in ("training", "held_out"):
+            if split in splits:
+                labels.append(f"{policy}\n{split}")
+                values.append(splits[split]["completion_rate"])
+    if labels:
+        figure, axis = plt.subplots(figsize=(8, 4.5))
+        axis.bar(labels, values)
+        axis.set_ylim(0, 1)
+        axis.set_ylabel("Completion rate")
+        axis.grid(axis="y", alpha=0.25)
+        figure.tight_layout()
+        figure.savefig(charts / "completion-rate.png", dpi=160)
+        plt.close(figure)
