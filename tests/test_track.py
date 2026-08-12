@@ -4,7 +4,8 @@ import json
 
 import pytest
 
-from ai_driver.track import Gate, TrackData, TrackProgress, load_track
+from ai_driver.runtime import HELD_OUT_TRACKS, TRAIN_TRACKS
+from ai_driver.track import Gate, TrackData, TrackProgress, load_track, validate_track
 
 
 def linear_track() -> TrackData:
@@ -55,3 +56,25 @@ def test_legacy_track_json_remains_loadable(tmp_path) -> None:
     assert track.boundary_segments == [((0.0, 0.0), (10.0, 0.0))]
     assert track.finish.center == pytest.approx((8, 2))
 
+
+def test_all_curated_gates_span_opposing_boundaries() -> None:
+    for path in (*TRAIN_TRACKS, *HELD_OUT_TRACKS):
+        validate_track(load_track(path), require_gate_boundary_coverage=True)
+
+
+def test_chicane_second_gate_catches_previous_gap() -> None:
+    chicane = load_track(next(path for path in TRAIN_TRACKS if path.stem == "chicane"))
+    progress = TrackProgress(chicane)
+    progress.update((440, 525), (460, 525))
+    assert progress.next_gate_index == 1
+    update = progress.update((740, 450), (760, 450))
+    assert update.checkpoint_crossed
+    assert progress.next_gate_index == 2
+
+
+def test_validation_rejects_gate_endpoint_gap() -> None:
+    track = linear_track()
+    track.boundaries = [[(0, 50), (500, 50)], [(0, 150), (500, 150)]]
+    track.checkpoints = [Gate((100, 75), (100, 150))]
+    with pytest.raises(ValueError, match="does not meet a boundary"):
+        validate_track(track, require_gate_boundary_coverage=True)

@@ -21,6 +21,18 @@ def distance(a: Point, b: Point) -> float:
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
+def point_segment_distance(point: Point, start: Point, end: Point) -> float:
+    """Return the shortest distance from a point to a finite segment."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length_squared = dx * dx + dy * dy
+    if length_squared <= 1e-12:
+        return distance(point, start)
+    projection = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / length_squared
+    projection = max(0.0, min(1.0, projection))
+    nearest = start[0] + projection * dx, start[1] + projection * dy
+    return distance(point, nearest)
+
+
 def segment_intersection(
     first_start: Point,
     first_end: Point,
@@ -156,4 +168,3 @@ def raycast(
 def signed_angle_difference(target: float, current: float) -> float:
     """Return the shortest signed angle from current heading to target heading."""
     return (target - current + 180.0) % 360.0 - 180.0
-

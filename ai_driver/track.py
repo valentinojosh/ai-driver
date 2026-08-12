@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .geometry import Point, Segment, distance, polyline_segments, segment_intersection
+from .geometry import Point, Segment, distance, point_segment_distance, polyline_segments, segment_intersection
 
 
 @dataclass(frozen=True)
@@ -121,6 +121,41 @@ def load_track(path: str | Path) -> TrackData:
     return TrackData.from_dict(data, source.stem)
 
 
+def validate_track(track: TrackData, *, require_gate_boundary_coverage: bool = False) -> None:
+    """Validate structural invariants and optional curated-corridor gate coverage."""
+    errors: list[str] = []
+    if track.width <= 0.0 or track.height <= 0.0:
+        errors.append("track dimensions must be positive")
+    if not (0.0 <= track.start[0] <= track.width and 0.0 <= track.start[1] <= track.height):
+        errors.append("start must be inside track bounds")
+    previous_center = track.start
+    for index, gate in enumerate(track.gates, start=1):
+        label = "finish" if index == len(track.gates) else f"checkpoint {index}"
+        if distance(gate.start, gate.end) <= 1e-6:
+            errors.append(f"{label} must have non-zero length")
+        if not all(0.0 <= point[0] <= track.width and 0.0 <= point[1] <= track.height for point in (gate.start, gate.end)):
+            errors.append(f"{label} endpoints must be inside track bounds")
+        if distance(previous_center, gate.center) <= 1.0:
+            errors.append(f"{label} must be distinct from the preceding start/gate")
+        previous_center = gate.center
+        if require_gate_boundary_coverage:
+            nearest_boundaries: list[int] = []
+            for endpoint_name, endpoint in (("start", gate.start), ("end", gate.end)):
+                distances = [
+                    min(point_segment_distance(endpoint, first, second) for first, second in polyline_segments([boundary]))
+                    for boundary in track.boundaries
+                    if len(boundary) >= 2
+                ]
+                if not distances or min(distances) > 1.0:
+                    errors.append(f"{label} {endpoint_name} does not meet a boundary")
+                else:
+                    nearest_boundaries.append(min(range(len(distances)), key=distances.__getitem__))
+            if len(nearest_boundaries) == 2 and nearest_boundaries[0] == nearest_boundaries[1]:
+                errors.append(f"{label} endpoints do not span opposing corridor boundaries")
+    if errors:
+        raise ValueError(f"Invalid track {track.identifier}: " + "; ".join(errors))
+
+
 @dataclass
 class ProgressUpdate:
     fraction_before: float
@@ -180,4 +215,3 @@ class TrackProgress:
                 reverse_crossing = True
         after = self.fraction(current)
         return ProgressUpdate(before, after, checkpoint_crossed, completed, reverse_crossing)
-

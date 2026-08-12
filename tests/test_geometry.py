@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from ai_driver.geometry import raycast, segment_intersection
+from ai_driver.geometry import point_segment_distance, raycast, segment_intersection
 from ai_driver.sensors import RAY_ANGLES, RaySensors
 
 
@@ -31,3 +31,7 @@ def test_eight_ray_sensor_identity_is_preserved() -> None:
     assert len(readings) == 8
     assert [reading.distance for reading in readings] == [100] * 8
 
+
+def test_point_segment_distance_uses_finite_segment() -> None:
+    assert point_segment_distance((5, 3), (0, 0), (10, 0)) == pytest.approx(3)
+    assert point_segment_distance((12, 0), (0, 0), (10, 0)) == pytest.approx(2)
