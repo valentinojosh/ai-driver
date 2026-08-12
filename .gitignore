@@ -19,8 +19,8 @@ results/
 *.keras
 *.h5
 *.log
+events.out.tfevents.*
 
 dist/
 build/
 *.egg-info/
-

@@ -18,6 +18,16 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
 
 
 def _training_efficiency(rows: list[dict[str, str]]) -> dict[str, Any]:
+    if not rows:
+        return {
+            "episodes_to_first_completion": None,
+            "environment_steps_to_first_completion": None,
+            "episodes_to_75_percent_progress": None,
+            "environment_steps_to_75_percent_progress": None,
+            "wall_clock_seconds_to_75_percent_progress": None,
+            "final_20_episode_mean_reward": None,
+            "final_20_episode_mean_progress": None,
+        }
     first_completion = next((row for row in rows if row["completed"] == "True"), None)
     threshold = next((row for row in rows if float(row["max_progress"]) >= 0.75), None)
     return {

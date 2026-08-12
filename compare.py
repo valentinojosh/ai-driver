@@ -75,20 +75,19 @@ def main() -> None:
                         max_episode_steps=config.max_episode_steps,
                     )
                 )
-    for seed in args.seeds:
-        for split, tracks in (("training", TRAIN_TRACKS), ("held_out", HELD_OUT_TRACKS)):
-            rows.extend(
-                evaluate_policy(
-                    random_policy(seed),
-                    tracks,
-                    seeds=args.evaluation_seeds,
-                    episodes_per_track=args.episodes_per_track,
-                    policy="random",
-                    variant="none",
-                    split=split,
-                    max_episode_steps=PROFILES[args.profile].max_episode_steps,
-                )
+    for split, tracks in (("training", TRAIN_TRACKS), ("held_out", HELD_OUT_TRACKS)):
+        rows.extend(
+            evaluate_policy(
+                random_policy(args.evaluation_seeds[0]),
+                tracks,
+                seeds=args.evaluation_seeds,
+                episodes_per_track=args.episodes_per_track,
+                policy="random",
+                variant="none",
+                split=split,
+                max_episode_steps=PROFILES[args.profile].max_episode_steps,
             )
+        )
     metrics = output / "evaluation_metrics.csv"
     with metrics.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=EVALUATION_FIELDS)
