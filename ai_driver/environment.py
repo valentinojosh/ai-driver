@@ -59,9 +59,17 @@ class DrivingEnv:
         self.truncated = False
         self.last_sensor_readings: list[SensorReading] = []
 
-    def reset(self, seed: int | None = None) -> tuple[np.ndarray, dict[str, Any]]:
+    def reset(
+        self,
+        seed: int | None = None,
+        *,
+        initial_state: VehicleState | None = None,
+    ) -> tuple[np.ndarray, dict[str, Any]]:
         self._rng = np.random.default_rng(seed)
-        self.state = VehicleState(*self.track.start, self.track.start_heading, 0.0)
+        candidate = initial_state or VehicleState(*self.track.start, self.track.start_heading, 0.0)
+        if self.pose_collides(candidate):
+            raise ValueError("Initial vehicle state collides with the track boundary or bounds")
+        self.state = candidate
         self.progress = TrackProgress(self.track)
         self.step_count = 0
         self.stalled_count = 0
@@ -142,6 +150,10 @@ class DrivingEnv:
             return True
         return polygon_intersects_segments(corners, self.track.boundary_segments)
 
+    def pose_collides(self, state: VehicleState) -> bool:
+        """Return whether a vehicle pose intersects track geometry or screen bounds."""
+        return self._pose_collides(state)
+
     def _observation(self) -> np.ndarray:
         self.last_sensor_readings = self.sensors.read(
             self.state.position,
@@ -189,4 +201,3 @@ class DrivingEnv:
             "heading": self.state.heading,
             "ray_distances": [reading.distance for reading in self.last_sensor_readings],
         }
-

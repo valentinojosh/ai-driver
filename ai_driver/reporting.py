@@ -91,7 +91,7 @@ def generate_report(experiment_directory: Path) -> dict[str, Any]:
     ]
     for policy, splits in evaluation.items():
         for split, values in splits.items():
-            if split == "overall":
+            if split.endswith("overall"):
                 continue
             lines.append(
                 f"| {policy} | {split} | {values['episodes']} | {values['completion_rate']:.1%} | "

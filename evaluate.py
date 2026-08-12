@@ -18,6 +18,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seeds", type=int, nargs="+", default=[101, 202, 303])
     parser.add_argument("--episodes-per-track", type=int, default=3)
     parser.add_argument("--max-episode-steps", type=int, default=1_500)
+    parser.add_argument("--robustness", action="store_true", help="Use seeded, safe start perturbations")
+    parser.add_argument("--random-policy-seed", type=int, default=50001)
     parser.add_argument("--device", choices=("auto", "cpu", "gpu"), default="auto")
     parser.add_argument("--output", type=Path, default=ROOT / "results" / "evaluation")
     return parser.parse_args()
@@ -39,6 +41,8 @@ def main() -> None:
             variant="none",
             split=args.split,
             max_episode_steps=args.max_episode_steps,
+            robustness=args.robustness,
+            random_policy_seed=args.random_policy_seed,
         )
     else:
         device, report = select_device(args.device)
@@ -52,12 +56,14 @@ def main() -> None:
             split=args.split,
             device=device,
             max_episode_steps=args.max_episode_steps,
+            robustness=args.robustness,
         )
     summary = write_evaluation(output, rows)
     print(f"Evaluation metrics: {output / 'evaluation_metrics.csv'}")
     print(f"Summary: {output / 'summary.json'}")
     for policy, values in summary["policies"].items():
-        split = values.get(args.split, values["overall"])
+        category = f"{args.split}_robustness" if args.robustness else args.split
+        split = values.get(category, values.get("robustness_overall", values.get("overall")))
         print(
             f"{policy}: completion={split['completion_rate']:.1%} "
             f"progress={split['mean_track_progress']:.1%} collision={split['collision_rate']:.1%}"

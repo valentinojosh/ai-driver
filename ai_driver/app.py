@@ -9,6 +9,7 @@ from pyglet import shapes
 from pyglet.window import key
 
 from .environment import DrivingEnv
+from .scenarios import StartScenario, nominal_scenario, robustness_scenario
 from .track import Gate
 from .vehicle import ACTION_CONTROLS, Control
 
@@ -22,10 +23,15 @@ class DrivingApplication:
         model_path: str | Path | None = None,
         *,
         expected_variant: str | None = None,
+        robustness: bool = False,
+        scenario_seed: int = 401,
         visible: bool = True,
     ):
         self.env = DrivingEnv(track_path)
-        self.observation, _ = self.env.reset(seed=0)
+        self.robustness = robustness
+        self.scenario_seed = scenario_seed
+        self.scenario: StartScenario
+        self.observation, _ = self._reset_environment()
         self.window = pyglet.window.Window(
             width=int(self.env.track.width),
             height=int(self.env.track.height),
@@ -123,7 +129,7 @@ class DrivingApplication:
         elif symbol == key.D:
             self.show_sensors = not self.show_sensors
         elif symbol == key.R:
-            self.observation, _ = self.env.reset(seed=0)
+            self.observation, _ = self._reset_environment()
             self.last_event = "Episode reset"
         elif symbol == key.ESCAPE:
             self.window.close()
@@ -151,8 +157,16 @@ class DrivingApplication:
                 self.last_event = f"Collision ({reward:.1f})"
             else:
                 self.last_event = "Episode timed out"
-            self.observation, _ = self.env.reset(seed=0)
+            self.observation, _ = self._reset_environment()
         self._sync_visuals()
+
+    def _reset_environment(self):
+        self.scenario = (
+            robustness_scenario(self.env, self.scenario_seed)
+            if self.robustness
+            else nominal_scenario(self.env, self.scenario_seed)
+        )
+        return self.env.reset(seed=self.scenario_seed, initial_state=self.scenario.state)
 
     def _sync_visuals(self) -> None:
         state = self.env.state
@@ -176,12 +190,18 @@ class DrivingApplication:
         variant = self.agent.variant if self.agent is not None else "none"
         control = ACTION_CONTROLS[self.last_action]
         action_text = f"{self.last_action} (throttle {control.throttle:+.0f}, steer {control.steering:+.0f}, brake {control.brake})"
+        scenario_text = (
+            f"robustness seed {self.scenario.seed} | lateral {self.scenario.lateral_offset:+.1f} | "
+            f"longitudinal {self.scenario.longitudinal_offset:+.1f} | heading {self.scenario.heading_offset:+.1f}°"
+            if self.robustness
+            else "nominal deterministic start"
+        )
         self.status_label.text = (
             f"{self.env.track.name} | {mode} | model {variant} | speed {state.speed:6.1f}\n"
             f"progress {self.env.progress.fraction(state.position) * 100:5.1f}% | "
             f"gate {self.env.progress.next_gate_index + 1}/{len(self.env.track.gates)} | "
             f"collisions {self.collisions} | completions {self.completed_episodes}\n"
-            f"action {action_text} | {self.last_event}"
+            f"action {action_text} | {self.last_event}\n{scenario_text}"
         )
 
     def on_draw(self) -> None:
@@ -196,5 +216,13 @@ def run(
     track_path: str | Path,
     model_path: str | Path | None = None,
     expected_variant: str | None = None,
+    robustness: bool = False,
+    scenario_seed: int = 401,
 ) -> None:
-    DrivingApplication(track_path, model_path, expected_variant=expected_variant).run()
+    DrivingApplication(
+        track_path,
+        model_path,
+        expected_variant=expected_variant,
+        robustness=robustness,
+        scenario_seed=scenario_seed,
+    ).run()

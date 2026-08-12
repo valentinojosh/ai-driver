@@ -13,6 +13,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--track", type=Path, default=ROOT / "tracks" / "train" / "oval.json")
     parser.add_argument("--model", type=Path, help="Checkpoint directory for deterministic AI playback")
     parser.add_argument("--variant", choices=("sensor_only", "track_aware"), help="Verify the loaded checkpoint variant")
+    parser.add_argument("--robustness", action="store_true", help="Use a safe seeded start perturbation")
+    parser.add_argument("--scenario-seed", type=int, default=401)
     return parser.parse_args()
 
 
@@ -22,7 +24,7 @@ def main() -> None:
     model = None if args.model is None else (args.model if args.model.is_absolute() else ROOT / args.model)
     from ai_driver.app import run
 
-    run(track, model, args.variant)
+    run(track, model, args.variant, args.robustness, args.scenario_seed)
 
 
 if __name__ == "__main__":
