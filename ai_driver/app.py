@@ -10,7 +10,7 @@ from pyglet.window import key
 
 from .environment import DrivingEnv
 from .track import Gate
-from .vehicle import Control
+from .vehicle import ACTION_CONTROLS, Control
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,6 +21,7 @@ class DrivingApplication:
         track_path: str | Path,
         model_path: str | Path | None = None,
         *,
+        expected_variant: str | None = None,
         visible: bool = True,
     ):
         self.env = DrivingEnv(track_path)
@@ -37,11 +38,14 @@ class DrivingApplication:
         self.window.push_handlers(self.keys)
         self.window.push_handlers(self)
         self.agent = self._load_agent(model_path) if model_path else None
+        if self.agent is not None and expected_variant is not None and self.agent.variant != expected_variant:
+            raise ValueError(f"Loaded {self.agent.variant} checkpoint, not {expected_variant}")
         self.ai_enabled = self.agent is not None
         self.show_sensors = True
         self.completed_episodes = 0
         self.collisions = 0
         self.last_event = "Ready"
+        self.last_action = 3
 
         self._track_shapes: list[object] = []
         self._gate_shapes: list[object] = []
@@ -133,6 +137,7 @@ class DrivingApplication:
         del dt
         if self.ai_enabled and self.agent is not None:
             action = self.agent.act(self.observation, explore=False)
+            self.last_action = action
             result = self.env.step(action)
         else:
             result = self.env.step_control(self._manual_control())
@@ -168,12 +173,15 @@ class DrivingApplication:
             self.current_gate.x, self.current_gate.y = gate.start
             self.current_gate.x2, self.current_gate.y2 = gate.end
         mode = "AI" if self.ai_enabled else "MANUAL"
+        variant = self.agent.variant if self.agent is not None else "none"
+        control = ACTION_CONTROLS[self.last_action]
+        action_text = f"{self.last_action} (throttle {control.throttle:+.0f}, steer {control.steering:+.0f}, brake {control.brake})"
         self.status_label.text = (
-            f"{self.env.track.name} | {mode} | speed {state.speed:6.1f}\n"
+            f"{self.env.track.name} | {mode} | model {variant} | speed {state.speed:6.1f}\n"
             f"progress {self.env.progress.fraction(state.position) * 100:5.1f}% | "
             f"gate {self.env.progress.next_gate_index + 1}/{len(self.env.track.gates)} | "
             f"collisions {self.collisions} | completions {self.completed_episodes}\n"
-            f"{self.last_event}"
+            f"action {action_text} | {self.last_event}"
         )
 
     def on_draw(self) -> None:
@@ -184,5 +192,9 @@ class DrivingApplication:
         pyglet.app.run()
 
 
-def run(track_path: str | Path, model_path: str | Path | None = None) -> None:
-    DrivingApplication(track_path, model_path).run()
+def run(
+    track_path: str | Path,
+    model_path: str | Path | None = None,
+    expected_variant: str | None = None,
+) -> None:
+    DrivingApplication(track_path, model_path, expected_variant=expected_variant).run()
