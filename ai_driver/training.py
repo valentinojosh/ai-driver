@@ -16,6 +16,7 @@ import numpy as np
 from .dqn import DQNAgent, DQNConfig, ObservationVariant
 from .environment import DrivingEnv
 from .runtime import HELD_OUT_TRACKS, TRAIN_TRACKS, DeviceChoice, git_commit, print_device_report, select_device
+from .validation import run_validation, validation_rank, write_validation_row
 
 TRAINING_FIELDS = (
     "episode",
@@ -72,6 +73,9 @@ class TrainingConfig:
     max_episode_steps: int = 750
     seed: int = 7
     checkpoint_every: int = 25
+    validation_every: int = 25
+    validation_seed: int = 10_001
+    early_stopping_patience: int | None = None
     device: DeviceChoice = "auto"
     dqn: DQNConfig | None = None
 
@@ -133,26 +137,46 @@ def train(
 ) -> dict[str, Any]:
     if not config.tracks:
         raise ValueError("At least one training track is required")
+    if config.validation_every <= 0 or config.checkpoint_every <= 0:
+        raise ValueError("Checkpoint and validation intervals must be positive")
     run_directory.mkdir(parents=True, exist_ok=True)
-    checkpoint = run_directory / "checkpoint"
+    checkpoint_root = run_directory / "checkpoint"
+    latest_checkpoint = checkpoint_root / "latest"
+    best_checkpoint = checkpoint_root / "best"
     metrics_path = run_directory / "training_metrics.csv"
+    validation_path = run_directory / "validation_metrics.csv"
     selected_device, device_report = select_device(config.device)
     if not quiet:
         print_device_report(device_report)
 
     if resume:
-        if not (checkpoint / "agent_state.json").exists():
-            raise FileNotFoundError(f"No resumable checkpoint found in {checkpoint}")
-        agent = DQNAgent.load(checkpoint, device=selected_device)
-        saved = DQNAgent.training_state(checkpoint)
+        resume_checkpoint = (
+            latest_checkpoint
+            if (latest_checkpoint / "agent_state.json").exists()
+            else checkpoint_root
+        )
+        if not (resume_checkpoint / "agent_state.json").exists():
+            raise FileNotFoundError(f"No resumable checkpoint found in {latest_checkpoint}")
+        agent = DQNAgent.load(resume_checkpoint, device=selected_device)
+        saved = DQNAgent.training_state(resume_checkpoint)
         start_episode = int(saved.get("next_episode", 0))
         prior_elapsed = float(saved.get("elapsed_seconds", 0.0))
+        best_rank = tuple(float(value) for value in saved.get("best_validation_rank", [])) or None
+        best_metrics = saved.get("best_validation_metrics")
+        best_episode = saved.get("best_validation_episode")
+        best_environment_step = saved.get("best_validation_environment_step")
+        validations_without_improvement = int(saved.get("validations_without_improvement", 0))
         if agent.variant != config.variant:
             raise ValueError(f"Checkpoint variant is {agent.variant}, not {config.variant}")
     else:
         agent = DQNAgent(config.agent_config(), device=selected_device)
         start_episode = 0
         prior_elapsed = 0.0
+        best_rank = None
+        best_metrics = None
+        best_episode = None
+        best_environment_step = None
+        validations_without_improvement = 0
 
     started = time.perf_counter()
     timestamp = datetime.now(timezone.utc).isoformat()
@@ -169,6 +193,17 @@ def train(
         "episode_budget": config.episodes,
         "max_episode_steps": config.max_episode_steps,
         "checkpoint_every": config.checkpoint_every,
+        "validation_every": config.validation_every,
+        "validation_seed": config.validation_seed,
+        "early_stopping_patience": config.early_stopping_patience,
+        "model_selection_tracks": [str(path) for path in config.tracks],
+        "model_selection_uses_held_out_tracks": False,
+        "best_checkpoint_ranking": [
+            "completion_rate",
+            "mean_track_progress",
+            "mean_episode_reward",
+            "lower_mean_successful_completion_steps",
+        ],
         "dqn": asdict(agent.config),
         "network_architecture": [agent.config.observation_size, *agent.config.hidden_layers, agent.config.action_size],
         "optimizer": type(agent.optimizer).__name__,
@@ -184,6 +219,67 @@ def train(
 
     completed_episode = start_episode
     interrupted = False
+    early_stopped = False
+    latest_validation_metrics: dict[str, Any] | None = None
+
+    def training_state(elapsed: float) -> dict[str, Any]:
+        return {
+            "next_episode": completed_episode,
+            "elapsed_seconds": elapsed,
+            "best_validation_rank": list(best_rank) if best_rank is not None else [],
+            "best_validation_metrics": best_metrics,
+            "best_validation_episode": best_episode,
+            "best_validation_environment_step": best_environment_step,
+            "validations_without_improvement": validations_without_improvement,
+        }
+
+    def validate_and_select(elapsed: float) -> None:
+        nonlocal best_rank, best_metrics, best_episode, best_environment_step
+        nonlocal validations_without_improvement, latest_validation_metrics
+        metrics = run_validation(
+            agent,
+            config.tracks,
+            seed=config.validation_seed,
+            max_episode_steps=config.max_episode_steps,
+        )
+        rank = validation_rank(metrics, max_episode_steps=config.max_episode_steps)
+        improved = best_rank is None or rank > best_rank
+        latest_validation_metrics = metrics
+        if improved:
+            best_rank = rank
+            best_metrics = metrics
+            best_episode = completed_episode
+            best_environment_step = agent.environment_steps
+            validations_without_improvement = 0
+            agent.save_policy(
+                best_checkpoint,
+                policy_state={
+                    "selected_at_episode": completed_episode,
+                    "selected_at_environment_step": agent.environment_steps,
+                    "validation_seed": config.validation_seed,
+                    "validation_tracks": [str(path) for path in config.tracks],
+                    "validation_metrics": metrics,
+                    "validation_rank": list(rank),
+                    "held_out_used_for_selection": False,
+                },
+            )
+        else:
+            validations_without_improvement += 1
+        write_validation_row(
+            validation_path,
+            {
+                "training_episode": completed_episode,
+                "environment_steps": agent.environment_steps,
+                **metrics,
+                "selected_best": improved,
+            },
+        )
+        agent.save(latest_checkpoint, training_state=training_state(elapsed))
+        if not quiet:
+            print(
+                f"validation episode={completed_episode} completion={metrics['completion_rate']:.1%} "
+                f"progress={metrics['mean_track_progress']:.1%} best={improved}"
+            )
     try:
         for episode in range(start_episode, config.episodes):
             track = config.tracks[episode % len(config.tracks)]
@@ -237,18 +333,35 @@ def train(
                 )
             if completed_episode % config.checkpoint_every == 0:
                 agent.save(
-                    checkpoint,
-                    training_state={"next_episode": completed_episode, "elapsed_seconds": elapsed},
+                    latest_checkpoint,
+                    training_state=training_state(elapsed),
                 )
+            if completed_episode % config.validation_every == 0 or completed_episode == config.episodes:
+                validate_and_select(elapsed)
+                if (
+                    config.early_stopping_patience is not None
+                    and validations_without_improvement >= config.early_stopping_patience
+                ):
+                    early_stopped = True
+                    if not quiet:
+                        print("Early stopping patience reached after deterministic validation.")
+                    break
     except KeyboardInterrupt:
         interrupted = True
         if not quiet:
             print("Training interrupted; saving the last completed episode.")
     finally:
         elapsed = prior_elapsed + time.perf_counter() - started
+        if completed_episode > 0 and best_rank is None:
+            validate_and_select(elapsed)
         agent.save(
-            checkpoint,
-            training_state={"next_episode": completed_episode, "elapsed_seconds": elapsed},
+            latest_checkpoint,
+            training_state=training_state(elapsed),
+        )
+        final_rank = (
+            validation_rank(latest_validation_metrics, max_episode_steps=config.max_episode_steps)
+            if latest_validation_metrics is not None
+            else None
         )
         metadata.update(
             {
@@ -258,13 +371,25 @@ def train(
                 "training_updates": agent.training_updates,
                 "final_epsilon": agent.epsilon,
                 "wall_clock_seconds": elapsed,
+                "early_stopped": early_stopped,
+                "latest_checkpoint": str(latest_checkpoint),
+                "best_checkpoint": str(best_checkpoint) if best_checkpoint.exists() else None,
+                "best_validation_episode": best_episode,
+                "best_validation_environment_step": best_environment_step,
+                "best_validation_metrics": best_metrics,
+                "latest_validation_metrics": latest_validation_metrics,
+                "final_policy_worse_than_best": bool(
+                    final_rank is not None and best_rank is not None and final_rank < best_rank
+                ),
             }
         )
         _write_json(run_directory / "metadata.json", metadata)
         _write_json(run_directory / "summary.json", metadata)
     if not quiet:
-        print(f"Checkpoint: {checkpoint}")
+        print(f"Latest resumable checkpoint: {latest_checkpoint}")
+        print(f"Best inference checkpoint: {best_checkpoint}")
         print(f"Metrics: {metrics_path}")
+        print(f"Validation metrics: {validation_path}")
     return metadata
 
 
@@ -272,3 +397,13 @@ def with_overrides(config: TrainingConfig, **values: Any) -> TrainingConfig:
     dqn_values = values.pop("dqn", None)
     result = replace(config, **values)
     return replace(result, dqn=dqn_values) if dqn_values is not None else result
+
+
+def latest_checkpoint_path(run_directory: Path) -> Path:
+    modern = run_directory / "checkpoint" / "latest"
+    return modern if (modern / "agent_state.json").exists() else run_directory / "checkpoint"
+
+
+def best_checkpoint_path(run_directory: Path) -> Path:
+    best = run_directory / "checkpoint" / "best"
+    return best if (best / "agent_state.json").exists() else latest_checkpoint_path(run_directory)

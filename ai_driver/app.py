@@ -60,7 +60,7 @@ class DrivingApplication:
     def _load_agent(model_path: str | Path):
         from .dqn import DQNAgent
 
-        return DQNAgent.load(model_path, epsilon=0.0)
+        return DQNAgent.load(model_path, epsilon=0.0, resume_training=False)
 
     def _build_track_shapes(self) -> None:
         for boundary in self.env.track.boundaries:

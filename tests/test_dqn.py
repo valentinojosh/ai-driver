@@ -90,3 +90,16 @@ def test_save_load_preserves_inference_and_resume_state(tmp_path) -> None:
     assert len(loaded.replay) == 2
     assert int(loaded.optimizer.iterations.numpy()) == agent.training_updates
     assert DQNAgent.training_state(checkpoint)["next_episode"] == 3
+
+
+def test_inference_policy_checkpoint_is_distinct_from_resumable_state(tmp_path) -> None:
+    agent = DQNAgent(small_config("sensor_only"))
+    agent.remember(*transition(0.0))
+    latest = agent.save(tmp_path / "latest", training_state={"next_episode": 2})
+    best = agent.save_policy(tmp_path / "best", policy_state={"selected_at_episode": 1})
+    assert (latest / "replay.npz").exists()
+    assert not (best / "replay.npz").exists()
+    assert DQNAgent.training_state(latest)["next_episode"] == 2
+    assert DQNAgent.policy_state(best)["selected_at_episode"] == 1
+    loaded = DQNAgent.load(best, epsilon=0.0, resume_training=False)
+    assert loaded.variant == "sensor_only"

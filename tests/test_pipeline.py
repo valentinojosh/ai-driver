@@ -8,11 +8,12 @@ import pytest
 
 pytest.importorskip("tensorflow")
 
-from ai_driver.dqn import DQNConfig
+from ai_driver.dqn import DQNAgent, DQNConfig
 from ai_driver.evaluation import aggregate, evaluate_agent, evaluate_policy, random_policy, write_evaluation
 from ai_driver.reporting import generate_report
 from ai_driver.runtime import HELD_OUT_TRACKS, TRAIN_TRACKS
-from ai_driver.training import TrainingConfig, train, write_training_row
+from ai_driver.training import TrainingConfig, best_checkpoint_path, latest_checkpoint_path, train, write_training_row
+from ai_driver.validation import ensure_training_only, run_validation, validation_rank
 
 
 def test_training_metric_serialization(tmp_path) -> None:
@@ -80,6 +81,7 @@ def test_headless_training_and_resume_write_metrics(tmp_path) -> None:
         max_episode_steps=2,
         seed=5,
         checkpoint_every=1,
+        validation_every=1,
         device="cpu",
         dqn=dqn,
     )
@@ -93,8 +95,66 @@ def test_headless_training_and_resume_write_metrics(tmp_path) -> None:
     assert resumed["completed_episodes"] == 2
     with (run / "training_metrics.csv").open(newline="", encoding="utf-8") as stream:
         assert len(list(csv.DictReader(stream))) == 2
-    state = json.loads((run / "checkpoint" / "agent_state.json").read_text(encoding="utf-8"))
+    state = json.loads((run / "checkpoint" / "latest" / "agent_state.json").read_text(encoding="utf-8"))
     assert state["training_state"]["next_episode"] == 2
+    assert best_checkpoint_path(run) == run / "checkpoint" / "best"
+    assert latest_checkpoint_path(run) == run / "checkpoint" / "latest"
+
+
+def test_validation_is_greedy_deterministic_and_does_not_mutate_agent() -> None:
+    dqn = DQNConfig(
+        variant="track_aware",
+        hidden_layers=(8,),
+        replay_capacity=4,
+        minimum_replay_size=2,
+        batch_size=2,
+        seed=19,
+    )
+    agent = DQNAgent(dqn)
+    weights = [value.copy() for value in agent.online_network.get_weights()]
+    before = (agent.epsilon, agent.environment_steps, agent.training_updates, agent.rng.bit_generator.state)
+    first = run_validation(agent, [TRAIN_TRACKS[0]], seed=88, max_episode_steps=3)
+    second = run_validation(agent, [TRAIN_TRACKS[0]], seed=88, max_episode_steps=3)
+    after = (agent.epsilon, agent.environment_steps, agent.training_updates, agent.rng.bit_generator.state)
+    assert first == second
+    assert before == after
+    assert all(np.array_equal(old, new) for old, new in zip(weights, agent.online_network.get_weights()))
+
+
+def test_validation_rejects_held_out_selection() -> None:
+    with pytest.raises(ValueError, match="Held-out"):
+        ensure_training_only([HELD_OUT_TRACKS[0]])
+
+
+def test_validation_ranking_is_lexicographic() -> None:
+    baseline = {
+        "completion_rate": 0.5,
+        "mean_track_progress": 0.8,
+        "mean_episode_reward": 20.0,
+        "mean_successful_completion_steps": 200.0,
+    }
+    faster = {**baseline, "mean_successful_completion_steps": 190.0}
+    more_complete = {**baseline, "completion_rate": 0.75, "mean_episode_reward": -100.0}
+    assert validation_rank(faster, max_episode_steps=750) > validation_rank(baseline, max_episode_steps=750)
+    assert validation_rank(more_complete, max_episode_steps=750) > validation_rank(faster, max_episode_steps=750)
+
+
+def test_training_preserves_earlier_best_when_later_validation_degrades(tmp_path, monkeypatch) -> None:
+    sequence = iter(
+        [
+            {"completion_rate": 1.0, "mean_track_progress": 1.0, "median_track_progress": 1.0, "collision_rate": 0.0, "stall_rate": 0.0, "mean_episode_reward": 80.0, "mean_episode_length": 10.0, "mean_successful_completion_steps": 10.0, "episodes": 1},
+            {"completion_rate": 0.0, "mean_track_progress": 0.2, "median_track_progress": 0.2, "collision_rate": 1.0, "stall_rate": 0.0, "mean_episode_reward": -20.0, "mean_episode_length": 2.0, "mean_successful_completion_steps": None, "episodes": 1},
+        ]
+    )
+    monkeypatch.setattr("ai_driver.training.run_validation", lambda *args, **kwargs: next(sequence))
+    dqn = DQNConfig(variant="sensor_only", hidden_layers=(8,), replay_capacity=8, minimum_replay_size=2, batch_size=2, seed=3)
+    config = TrainingConfig(variant="sensor_only", tracks=(TRAIN_TRACKS[0],), episodes=2, max_episode_steps=2, seed=3, checkpoint_every=1, validation_every=1, device="cpu", dqn=dqn)
+    run = tmp_path / "degradation"
+    summary = train(config, run, quiet=True)
+    assert summary["best_validation_episode"] == 1
+    assert summary["final_policy_worse_than_best"] is True
+    assert DQNAgent.policy_state(best_checkpoint_path(run))["selected_at_episode"] == 1
+    assert DQNAgent.training_state(latest_checkpoint_path(run))["next_episode"] == 2
 
 
 def test_comparison_report_generation(tmp_path) -> None:

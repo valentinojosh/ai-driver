@@ -259,6 +259,25 @@ class DQNAgent:
         )
         return destination
 
+    def save_policy(self, directory: str | Path, *, policy_state: dict[str, Any]) -> Path:
+        """Persist an inference checkpoint without replay or resumable optimizer state."""
+        destination = Path(directory)
+        destination.mkdir(parents=True, exist_ok=True)
+        self.online_network.save(destination / "online.keras")
+        state = {
+            "config": asdict(self.config),
+            "epsilon": 0.0,
+            "environment_steps": self.environment_steps,
+            "training_updates": self.training_updates,
+            "device": self.device,
+            "policy_state": policy_state,
+        }
+        (destination / "agent_state.json").write_text(
+            json.dumps(state, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return destination
+
     @classmethod
     def load(
         cls,
@@ -266,18 +285,25 @@ class DQNAgent:
         *,
         device: str = "/CPU:0",
         epsilon: float | None = None,
+        resume_training: bool = True,
     ) -> "DQNAgent":
         source = Path(directory)
         state = json.loads((source / "agent_state.json").read_text(encoding="utf-8"))
         config = DQNConfig.from_dict(state["config"])
         agent = cls(config, device=device, epsilon=state["epsilon"] if epsilon is None else epsilon)
         with tf.device(device):
-            agent.online_network = tf.keras.models.load_model(source / "online.keras")
-            agent.target_network = tf.keras.models.load_model(source / "target.keras", compile=False)
-        if agent.online_network.optimizer is not None:
+            agent.online_network = tf.keras.models.load_model(
+                source / "online.keras", compile=resume_training
+            )
+            target_path = source / "target.keras"
+            if target_path.exists():
+                agent.target_network = tf.keras.models.load_model(target_path, compile=False)
+            else:
+                agent.target_network.set_weights(agent.online_network.get_weights())
+        if resume_training and agent.online_network.optimizer is not None:
             agent.optimizer = agent.online_network.optimizer
         replay_path = source / "replay.npz"
-        if replay_path.exists():
+        if resume_training and replay_path.exists():
             agent.replay = ReplayBuffer.load(replay_path, config.seed)
         agent.environment_steps = int(state.get("environment_steps", 0))
         agent.training_updates = int(state.get("training_updates", 0))
@@ -289,3 +315,8 @@ class DQNAgent:
     def training_state(directory: str | Path) -> dict[str, Any]:
         state = json.loads((Path(directory) / "agent_state.json").read_text(encoding="utf-8"))
         return dict(state.get("training_state", {}))
+
+    @staticmethod
+    def policy_state(directory: str | Path) -> dict[str, Any]:
+        state = json.loads((Path(directory) / "agent_state.json").read_text(encoding="utf-8"))
+        return dict(state.get("policy_state", {}))

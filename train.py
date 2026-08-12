@@ -21,6 +21,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--run-dir", type=Path)
     parser.add_argument("--checkpoint-every", type=int, default=25)
+    parser.add_argument("--validation-every", type=int, default=25)
+    parser.add_argument("--validation-seed", type=int, default=10001)
+    parser.add_argument("--early-stopping-patience", type=int)
     parser.add_argument("--device", choices=("auto", "cpu", "gpu"), default="auto")
     parser.add_argument("--resume", type=Path, help="Run directory containing checkpoint/")
     parser.add_argument("--learning-rate", type=float)
@@ -52,6 +55,9 @@ def main() -> None:
         episodes=args.episodes or config.episodes,
         max_episode_steps=args.max_episode_steps or config.max_episode_steps,
         checkpoint_every=args.checkpoint_every,
+        validation_every=args.validation_every,
+        validation_seed=args.validation_seed,
+        early_stopping_patience=args.early_stopping_patience,
         dqn=DQNConfig(**dqn_values),
     )
     if args.resume:

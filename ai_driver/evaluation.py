@@ -148,7 +148,7 @@ def evaluate_agent(
     device: str = "/CPU:0",
     max_episode_steps: int = 1_500,
 ) -> list[dict[str, Any]]:
-    agent = DQNAgent.load(checkpoint, device=device, epsilon=0.0)
+    agent = DQNAgent.load(checkpoint, device=device, epsilon=0.0, resume_training=False)
     return evaluate_policy(
         lambda observation: agent.act(observation, explore=False),
         tracks,

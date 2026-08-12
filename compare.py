@@ -10,7 +10,7 @@ from pathlib import Path
 from ai_driver.evaluation import EVALUATION_FIELDS, evaluate_agent, evaluate_policy, random_policy
 from ai_driver.reporting import generate_report
 from ai_driver.runtime import HELD_OUT_TRACKS, ROOT, TRAIN_TRACKS, print_device_report, select_device
-from ai_driver.training import PROFILES, profile_config, train
+from ai_driver.training import PROFILES, best_checkpoint_path, latest_checkpoint_path, profile_config, train
 
 
 def parse_args() -> argparse.Namespace:
@@ -61,12 +61,12 @@ def main() -> None:
             config = profile_config(variant, args.profile, seed=seed, device=args.device)
             run_directory = output / "runs" / f"{variant}-seed-{seed}"
             if not _is_complete(run_directory, config.episodes):
-                resume = (run_directory / "checkpoint" / "agent_state.json").exists()
+                resume = (latest_checkpoint_path(run_directory) / "agent_state.json").exists()
                 train(config, run_directory, resume=resume)
             for split, tracks in (("training", TRAIN_TRACKS), ("held_out", HELD_OUT_TRACKS)):
                 rows.extend(
                     evaluate_agent(
-                        run_directory / "checkpoint",
+                        best_checkpoint_path(run_directory),
                         tracks,
                         seeds=args.evaluation_seeds,
                         episodes_per_track=args.episodes_per_track,
