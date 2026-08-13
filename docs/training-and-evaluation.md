@@ -2,223 +2,253 @@
 
 ## Experimental question
 
-Does adding limited track-relative context improve DQN learning efficiency and final driving performance compared with ray sensors and speed alone under an equal training budget?
+Does adding limited next-gate context improve DQN learning efficiency and driving performance compared with ray sensors and speed alone under an equal training budget?
 
-This is a state-representation ablation, not a comparison between unrelated algorithms.
+This is a controlled state-representation ablation. Network depth, optimizer, rewards, actions, tracks, episode budgets, seed schedules, replay behavior, and evaluation protocol are held constant.
 
-## Policies
+## Environment
 
-### Random baseline
+`DrivingEnv` is a deterministic, headless simulation shared by training, evaluation, and interactive playback. A state contains position, heading, and signed speed. The vehicle uses fixed-step motion at 30 Hz, and long movements are divided into substeps before collision checks to prevent boundary tunneling.
 
-A seeded uniform random policy chooses among the same five discrete actions as the learned agents. It does not train. Each evaluation episode receives a fixed seed and fresh policy random-number generator.
+Tracks are versioned JSON files containing opposing boundary polylines, a start pose, ordered checkpoints, and a finish gate. A lap completes only after every gate is crossed in the intended order and direction. Continuous progress within each leg is:
 
-### Sensor-only DQN
+`(crossed gates + clipped approach fraction to the next gate) / total gates`
 
-`sensor_only` receives nine normalized values in this order:
+The approach fraction compares current distance to the next gate with the distance at the beginning of the leg. Evaluation records the maximum progress reached so a later collision does not erase how far the policy drove.
 
-1. forward ray distance;
-2. forward-left ray distance;
-3. forward-right ray distance;
-4. left ray distance;
-5. right ray distance;
-6. rear-left ray distance;
-7. rear-right ray distance;
-8. rear ray distance; and
-9. signed speed divided by maximum forward speed.
+### Action space
 
-Ray distances are divided by the 400-pixel sensor maximum. Values are rendering-independent.
+| Action | Control |
+| ---: | --- |
+| 0 | Throttle + steering `+1` |
+| 1 | Straight throttle |
+| 2 | Throttle + steering `-1` |
+| 3 | Coast |
+| 4 | Brake |
 
-### Track-aware DQN
+### Reward and termination
+
+| Component | Value |
+| --- | ---: |
+| Step cost | `-0.01` |
+| Progress delta scale | `10.0` |
+| Ordered checkpoint | `+5.0` |
+| Full completion | `+50.0` |
+| Collision | `-25.0` |
+| Reverse gate crossing | `-5.0` |
+| Stalled progress | `-5.0` |
+
+Episodes terminate on completion or collision and truncate at the stall or step limit.
+
+## Observation variants
+
+Eight rays sample forward, diagonal, lateral, and rear directions up to 400 pixels. Distances are normalized by that maximum.
+
+### Sensor-only
+
+`sensor_only` receives nine values:
+
+1. eight normalized ray distances; and
+2. signed speed divided by maximum forward speed.
+
+### Track-aware
 
 `track_aware` receives the same nine values plus:
 
-10. the shortest signed heading error from the car heading to the center of the next ordered checkpoint/finish gate, divided by 180 degrees; and
-11. Euclidean distance to that gate center divided by the track diagonal and clipped at one.
+1. shortest signed heading error to the next gate center, divided by 180 degrees; and
+2. distance to that center, normalized by track diagonal and clipped at one.
 
-These two values supply local route context without exposing future gates or a complete map.
+The extra values expose only local next-gate context, not the complete route.
 
-## Controlled variables
+## DQN configuration
 
-The two learned variants share:
+| Setting | Final portfolio value |
+| --- | ---: |
+| Hidden layers | `64, 64` ReLU |
+| Outputs | `5` linear Q-values |
+| Optimizer | Adam |
+| Learning rate | `0.001` |
+| Loss | Huber |
+| Discount | `0.99` |
+| Replay capacity | `50,000` |
+| Replay warm-up | `2,000` transitions |
+| Batch size | `64` |
+| Epsilon | `1.0` → `0.05`, multiplied by `0.9995` per update |
+| Target synchronization | Every `1,000` updates |
+| Episodes per run | `2,000` |
+| Maximum steps per episode | `1,500` |
 
-- `DrivingEnv`, vehicle physics, five-action space, rewards, termination, and progress definition;
-- training and evaluation track taxonomy;
-- two 64-unit ReLU hidden layers and five linear Q outputs;
-- Adam optimizer, learning rate, discount, replay capacity, warm-up, batch size, epsilon schedule, and target synchronization;
-- episode and environment-step constraints;
-- training and evaluation seed schedules; and
-- evaluation methodology.
+The online network chooses actions and receives minibatch updates. A separately synchronized target network supplies bootstrap values. Replay sampling uses a seeded fixed-capacity ring buffer. Training uses epsilon-greedy exploration; formal DQN evaluation always uses greedy `explore=False` actions.
 
-Only the input dimension and observation content differ.
+## Tracks and leakage control
 
-## Tracks and split integrity
-
-Training rotates deterministically through:
+### Training
 
 - `tracks/train/chicane.json`
 - `tracks/train/oval.json`
 - `tracks/train/rectangle.json`
 
-Development evaluation contains:
+Training rotates through these three layouts. Periodic validation and best-checkpoint selection accept only these exact curated paths.
 
-- `tracks/eval/held_out_s_bend.json`, which was held out from training but has already been inspected during development; and
-- `tracks/eval/development_road_course.json`, a roughly 3,350-pixel closed circuit with 12 intermediate gates, a long start straight, broad sweepers, a technical transition, and a tighter left-side complex.
+### Development evaluation
 
-These tracks may be used for debugging, preliminary playback, and robustness checks. They are never accepted for DQN training, periodic validation, early stopping, or best-checkpoint selection.
+- `tracks/eval/held_out_s_bend.json`
+- `tracks/eval/development_road_course.json`
 
-`tracks/final/final_road_course.json` is the blind final test. It is a distinct roughly 3,480-pixel circuit with 12 intermediate gates, an offset technical sequence on the right, long lower sweepers, and a different left-side return. It may be parsed, geometry-validated, rendered without a model, reset/stepped in deterministic environment tests, and driven manually. Learned-policy access is deliberately gated until the final portfolio command.
+The S-bend was held out from training but inspected during development. The larger road course was also available for development evaluation. Neither can enter training, validation, early stopping, or checkpoint selection.
 
-`python validate_tracks.py` verifies all six curated tracks. Gates must be non-zero, ordered at distinct positions, remain inside bounds, and connect opposing boundary polylines. Boundaries may not self-intersect. These checks prevent a legal corridor gap from bypassing a checkpoint and catch malformed road-course geometry without running a learned policy.
+### Blind final evaluation
 
-## DQN mechanics
+- `tracks/final/final_road_course.json`
 
-The implementation uses an online Q-network, periodically synchronized target network, fixed-capacity replay ring buffer, uniform minibatch sampling, Huber loss, Adam, discounted bootstrap targets, and epsilon-greedy exploration. Inference calls always set `explore=False`.
+This circuit was protected from learned-policy training, checkpoint selection, smoke tests, and development playback. `compare.py` required `--include-final-test`, standalone evaluation required `--split final_blind`, and trained playback required an explicit final-test flag. All six training/model-selection runs completed before the first learned-policy evaluation on this circuit.
 
-Training keeps two checkpoint roles under each run:
+`validate_tracks.py` checks all curated geometry without running a model: dimensions, start bounds, nonzero and distinct gates, boundary self-intersection, endpoint coverage, and opposing-boundary span.
 
-- `checkpoint/latest/` is resumable. It contains online and target models, optimizer state, replay contents and sampling RNG, epsilon, agent RNG, counters, next episode, and current selection state.
-- `checkpoint/best/` is for inference, evaluation, and playback. It contains the strongest validated online policy and transparent selection metadata, without duplicating replay memory.
+## Checkpoint and resume design
 
-Keras persists latest-checkpoint optimizer state. Training also writes `metadata.json`, `summary.json`, append-only `training_metrics.csv`, and `validation_metrics.csv`. `Ctrl+C` saves the last completed episode in `finally` and prints both checkpoint paths.
+Each run maintains two roles:
 
-## Best-policy selection
+- `checkpoint/latest/` contains online and target networks, optimizer state, replay contents and RNG, agent RNG, epsilon, counters, next episode, elapsed time, and model-selection state.
+- `checkpoint/best/` contains the strongest validated online policy and selection metadata without duplicating replay memory.
 
-Every 25 completed episodes by default—and at the final episode—the current greedy policy runs one fixed nominal-start validation episode on each of the three training tracks. Validation never explores, learns, samples replay, changes epsilon, or mutates counters.
+Every 25 completed episodes—and at the final episode—the greedy policy runs one nominal validation episode on each training track using fixed seeds. Candidates are ranked lexicographically by completion rate, mean maximum progress, mean reward, then lower successful completion steps.
 
-Policies are ranked lexicographically by:
+An interrupted run resumes from `latest`; evaluation and playback use `best`. This distinction mattered in the completed experiment: all six final policies were weaker than an earlier selected checkpoint under the predefined validation ranking.
 
-1. completion rate;
-2. mean maximum track progress;
-3. mean episode reward; and
-4. lower mean successful-completion steps as a tie-breaker.
+## Evaluation protocol
 
-An improvement replaces `checkpoint/best`; `checkpoint/latest` continues to represent the most recent resumable training state. Optional `--early-stopping-patience N` stops after `N` validation intervals without improvement and is disabled by default. Development or blind-final nominal/robustness performance never participates in this decision. The validation entry point accepts only the three curated training paths and fails before training if another path is supplied.
+### Nominal
 
-## Nominal and robustness evaluation
+Nominal evaluation uses the exact configured start pose. Greedy inference is deterministic, so the same checkpoint and start produce the same trajectory by design.
 
-Nominal evaluation uses the exact track start and a deterministic greedy DQN. Repeated runs therefore produce the same trajectory by design.
+### Robustness
 
-Robustness evaluation keeps the same deterministic policy but changes its initial observation through seeded conservative perturbations:
+Robustness evaluation preserves greedy inference while perturbing only the initial pose:
 
-- longitudinal offset: at most 10 pixels;
-- lateral offset: at most 20 pixels; and
-- heading offset: at most 5 degrees.
+- longitudinal offset: up to ±10 pixels;
+- lateral offset: up to ±20 pixels; and
+- heading offset: up to ±5 degrees.
 
-Candidates are rejected deterministically if the vehicle rectangle intersects track geometry/bounds or if the position has advanced too far toward the first gate. The accepted scenario seed, coordinates, offsets, and heading are recorded. The same track/seed produces the same start for both DQN variants and the random baseline. Random-policy action RNG uses a separate recorded seed.
+Candidate starts are generated by seed and rejected if the vehicle intersects geometry/bounds or begins too far toward the first gate. Scenario coordinates and offsets are recorded. The same track and scenario seed produce the same initial state for every policy; the random baseline uses a separate action seed.
 
-Robustness results use separate `training_robustness`, `development_robustness`, and—only after explicit opt-in—`final_blind_robustness` categories. They are never mixed into nominal aggregates.
+### Seeds and budgets
+
+| Purpose | Seeds / count |
+| --- | --- |
+| DQN training | `7`, `17`, `27` per variant |
+| Nominal evaluation | `101`, `202`, `303`; 3 episodes per track |
+| Robustness evaluation | `401`–`405`; 5 episodes per track |
+| Training runs | 6 |
+| Logical training episodes | 12,000 |
 
 ## Metric definitions
 
-### Training metrics
-
 | Metric | Definition |
 | --- | --- |
-| `episode` | Zero-based episode index. |
-| `environment_steps` | Cumulative calls to `DrivingEnv.step()` stored in replay. |
-| `episode_reward` | Sum of all environment rewards in the episode. |
-| `episode_steps` | Environment actions in the episode. |
-| `max_progress` | Highest ordered-gate progress fraction reached during the episode. |
-| `final_progress` | Ordered-gate progress fraction at termination. |
-| `checkpoints_reached` | Highest next-gate index reached. The finish is included as the last gate. |
-| `completed` | The final ordered finish gate was crossed in the valid direction. |
-| `collision` | Vehicle geometry intersected a boundary or left screen bounds. |
-| `stalled` | Progress failed to improve for the configured stall-step limit. |
-| `termination_reason` | `completed`, `collision`, `stalled`, or `step_limit`. |
-| `epsilon` | Exploration probability after the episode's training updates. |
-| `mean_loss` | Arithmetic mean of finite minibatch Huber losses produced in the episode; blank before replay warm-up. |
-| `training_updates` | Cumulative optimizer updates. |
-| `elapsed_seconds` | Cumulative wall-clock training time, including prior resumed segments. |
+| Completion rate | Completed episodes divided by evaluated episodes |
+| Maximum progress | Highest ordered-gate progress reached in an episode |
+| Mean / median progress | Aggregate of episode maximum progress |
+| Worst-case robustness progress | Minimum maximum-progress value in a robustness group |
+| Collision / stall rate | Fraction ending by that condition |
+| Episode reward | Sum of environment rewards |
+| Completion steps | Action count among successful episodes only |
+| Simulated completion time | Completion steps × `1/30` second; not wall-clock time |
 
-Track progress is continuous within the current leg. If `N` ordered gates include checkpoints plus finish, progress is `(crossed gates + clipped approach fraction to the next gate) / N`. The approach fraction compares current distance to the distance at the start of that leg. Maximum progress is used for evaluation so post-progress collisions do not erase how far a policy drove.
+The learning-efficiency threshold is the **first training episode whose maximum ordered-gate progress reaches at least 75%**. It does not require the episode to complete; a policy may cross that threshold and collide later.
 
-### Evaluation metrics
+## Completed experiment
 
-| Metric | Definition |
-| --- | --- |
-| Completion rate | Completed episodes divided by evaluated episodes. |
-| Mean / median track progress | Mean or median episode `max_progress`. |
-| Worst-case track progress | Minimum episode `max_progress` in a robustness group. |
-| Collision rate | Collision-terminated episodes divided by evaluated episodes. |
-| Stall rate | Stall-truncated episodes divided by evaluated episodes. |
-| Mean episode reward | Mean cumulative reward across episodes. |
-| Mean episode length | Mean action count across episodes. |
-| Mean successful completion steps | Mean step count only among completed episodes; `null` if none complete. |
-| Simulated completion time | Successful steps multiplied by the fixed environment timestep (`1/30` second). This is simulated track time, not training wall-clock time. |
+Across six independent 2,000-episode runs, the experiment processed **2,062,856 environment steps** and **2,050,862 network updates**. The sum of per-run recorded training time is **5.43 hours**. This is an aggregate of persisted run timers, not a claim of uninterrupted elapsed duration; one run resumed after a Windows restart.
 
-Results are reported separately as training performance, development generalization, blind final generalization when explicitly requested, and robustness. The blind-final report section is absent from ordinary development runs.
+### Training mastery and robustness
 
-## Learning-efficiency measures
+| Policy | Nominal completion | Nominal progress | Robustness completion | Robustness progress |
+| --- | ---: | ---: | ---: | ---: |
+| Sensor-only | **100.0%** | **100.0%** | **82.2%** | 87.8% |
+| Track-aware | **100.0%** | **100.0%** | **84.4%** | 91.4% |
+| Random | 0.0% | 14.7% | 0.0% | 17.1% |
 
-Reports calculate:
+Both learned representations mastered all nominal training layouts and usually retained completion under the bounded perturbation protocol.
 
-- episodes and cumulative environment steps to first successful completion;
-- episodes, steps, and wall-clock time to the first episode reaching 75% maximum progress;
-- rolling and final-20-episode mean reward and progress; and
-- final deterministic evaluation after equal budgets.
+![Training completion under nominal and perturbed starts](images/training-robustness-completion.png)
 
-The 75% threshold is defined before the final experiment. A missing threshold remains `null`; it is never substituted or inferred.
+### Sample efficiency
 
-## Reproduction workflow
+| Variant | Seed 7 | Seed 17 | Seed 27 | Mean steps to 75% |
+| --- | ---: | ---: | ---: | ---: |
+| Sensor-only | 7,649 | 6,771 | 6,285 | **6,902** |
+| Track-aware | 11,382 | 16,580 | 12,907 | **13,623** |
 
-Run tests and a smoke experiment:
+Sensor-only reached the predefined progress threshold in approximately half the environment steps on average under this setup. This is evidence about this controlled experiment, not a universal ranking of observation designs.
+
+![Sample efficiency across all three training seeds](images/sample-efficiency.png)
+
+### Development transfer
+
+| Policy | Nominal completion | Mean progress | Mean reward |
+| --- | ---: | ---: | ---: |
+| Sensor-only | **33.3%** | **64.0%** | **26.93** |
+| Track-aware | 0.0% | 26.5% | -7.03 |
+| Random | 0.0% | 17.0% | -20.10 |
+
+The simpler representation transferred more effectively to the inspected S-bend and development road course. The experiment does not prove the mechanism behind that difference.
+
+### Blind final test
+
+| Policy | Nominal completion | Nominal mean progress | Robustness mean progress |
+| --- | ---: | ---: | ---: |
+| Sensor-only | 0.0% | **15.3%** | 11.6% |
+| Track-aware | 0.0% | 13.2% | **13.4%** |
+| Random | 0.0% | 5.0% | 6.5% |
+
+Neither DQN completed the substantially more complex blind circuit. Both advanced farther than random nominally, establishing the current limit of zero-shot generalization from three fixed training layouts.
+
+![Mean progress on the development and blind circuits](images/generalization-progress.png)
+
+### Best-checkpoint selection
+
+| Run | Best validation episode | Final episode weaker than best |
+| --- | ---: | --- |
+| Sensor-only · seed 7 | 450 | Yes |
+| Sensor-only · seed 17 | 475 | Yes |
+| Sensor-only · seed 27 | 250 | Yes |
+| Track-aware · seed 7 | 1,400 | Yes |
+| Track-aware · seed 17 | 1,025 | Yes |
+| Track-aware · seed 27 | 950 | Yes |
+
+Every strongest validated policy appeared before episode 2,000. Periodic deterministic validation therefore protected the comparison from selecting a weaker late-training snapshot.
+
+![Best validation checkpoint timing](images/best-checkpoint-timing.png)
+
+## Result integrity and provenance
+
+The raw experiment remains ignored and unchanged under `results/final-portfolio-experiment`. During `sensor_only-seed-27`, process restart produced 22 equivalent duplicate CSV rows for logical episodes 1425–1446. All substantive fields match; only `elapsed_seconds` differs slightly.
+
+Derived reporting now sorts by episode, retains the first recorded row for an equivalent duplicate, and fails loudly if any substantive field conflicts. The canonical public view therefore contains exactly 2,000 logical episodes per run without rewriting raw evidence.
+
+The original evaluation CSV predates explicit training-seed columns. Its six DQN blocks match the configured runner order exactly, allowing report ingestion to derive `source_run`, `training_seed`, and `checkpoint_role=best` without reevaluating the blind circuit. Future evaluation rows write those fields directly. The compact [evaluation-by-run.csv](results/evaluation-by-run.csv) exposes that attribution.
+
+## Reproduction and reporting
+
+Run automated verification:
 
 ```powershell
 python -m pytest -q
 python validate_tracks.py
-python compare.py --profile smoke --seeds 7 --evaluation-seeds 101 --robustness-seeds 401 --episodes-per-track 1 --device cpu --output results/smoke-validation
 ```
 
-Measure this machine before selecting a budget:
-
-```powershell
-python devices.py --device auto
-python benchmark.py --variant track_aware --steps 2000 --project-steps 1000000 --device auto
-```
-
-Rerun the revised short comparison before the portfolio budget:
-
-```powershell
-python compare.py --profile short --seeds 7 --evaluation-seeds 101 202 303 --robustness-seeds 401 402 403 --episodes-per-track 3 --device auto --output results/revised-short-experiment
-```
-
-Run the recommended three-seed final portfolio comparison. The runner completes all six training/model-selection runs before beginning evaluation. This is the first command that should expose trained agents to the blind final circuit:
+Run the same complete experiment configuration. This command trains new models and explicitly includes the final circuit after all training runs finish:
 
 ```powershell
 python compare.py --profile portfolio --seeds 7 17 27 --evaluation-seeds 101 202 303 --robustness-seeds 401 402 403 404 405 --episodes-per-track 3 --robustness-episodes-per-track 5 --include-final-test --device auto --output results/final-portfolio-experiment
 ```
 
-The comparison runner resumes any constituent run containing an incomplete checkpoint. To extend or resume one run directly:
-
-```powershell
-python train.py --resume results/final-portfolio-experiment/runs/track_aware-seed-7 --episodes 2500 --device auto
-```
-
-Regenerate reports after evaluation data exists:
+Regenerate reports from completed artifacts without training:
 
 ```powershell
 python compare.py --output results/final-portfolio-experiment --report-only
+python publish_results.py --experiment results/final-portfolio-experiment
 ```
 
-Evaluate one selected model separately:
-
-```powershell
-python evaluate.py --checkpoint results/final-portfolio-experiment/runs/track_aware-seed-7/checkpoint/best --split development --seeds 101 202 303 --episodes-per-track 3 --device auto --output results/track-aware-development-nominal
-python evaluate.py --checkpoint results/final-portfolio-experiment/runs/track_aware-seed-7/checkpoint/best --split development --seeds 401 402 403 404 405 --episodes-per-track 5 --robustness --device auto --output results/track-aware-development-robustness
-```
-
-Standalone final evaluation is intentionally explicit:
-
-```powershell
-python evaluate.py --checkpoint results/final-portfolio-experiment/runs/track_aware-seed-7/checkpoint/best --split final_blind --seeds 101 202 303 --episodes-per-track 3 --device auto --output results/track-aware-final-blind-nominal
-```
-
-Before starting the final command, freeze the code, training/evaluation settings, and all track geometry. Once it starts, treat the final circuit as unblinded: do not reshape or tune it in response to model performance, preserve the generated results, and report failures as well as successes.
-
-Expected experiment outputs are `experiment_config.json`, per-run metadata/latest+best checkpoints/training+validation CSVs, nominal and robustness `evaluation_metrics.csv`, `summary.json`, `comparison.md`, and reward, progress, completion, and validation-performance charts under `charts/`.
-
-## Results
-
-**Pending final local experiment.**
-
-Validated measurements and selected charts belong in this section after the full equal-budget, multi-seed experiment completes. Smoke-run rewards, progress, and completion rates must not be promoted as learned-policy results.
+The tracked evidence set contains [final-results.json](results/final-results.json), [evaluation-by-run.csv](results/evaluation-by-run.csv), and four focused charts. Large `.keras` models, replay buffers, optimizer state, and raw training metrics remain local.

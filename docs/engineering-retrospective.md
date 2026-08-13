@@ -1,11 +1,54 @@
 # Engineering retrospective
 
-AI Driver evolved from an interactive prototype into a simulation and experiment that can be tested without a display. The most consequential change was separating deterministic vehicle/environment logic from Pyglet rendering. Manual control and learned policies now share the same physics, while training avoids window creation entirely.
+## From interactive prototype to controlled experiment
 
-Movement substeps prevent a fast car from crossing a thin boundary between collision checks. Ordered gates provide both a completion contract and a continuous, reproducible progress measure. Eight ray sensors remain independent of rendering, and the two extra gate-relative values make it possible to test a focused observation-design hypothesis instead of comparing unrelated algorithms.
+AI Driver began as an interactive driving prototype with custom geometry, ray sensors, and a neural-network scaffold. The final system turns those ingredients into a testable reinforcement-learning project: a deterministic environment API, shared manual/agent physics, reproducible DQN training, explicit model selection, multi-seed evaluation, and publication-quality result processing.
 
-The experiment design treats reproducibility as part of the product: tracks are split explicitly, random sources are seeded where practical, checkpoints preserve replay and counters, evaluation disables exploration, and outputs contain both raw episode records and aggregates. A geometry audit also established an automated invariant that every curated gate connects opposing corridor boundaries rather than leaving a traversable gap.
+Separating simulation from Pyglet was the enabling architectural decision. Training can now run headlessly, while playback visualizes the same state transitions and collision rules. Movement substeps prevent high-speed boundary tunneling. Ordered gates establish a completion contract and continuous progress measure. Curated-track validation catches malformed boundaries and checkpoint gaps before an experiment starts.
 
-DQN training can move through a strong policy region and later regress. The pipeline handles that as a model-selection problem: the latest checkpoint remains resumable, while deterministic training-track validation preserves the strongest policy separately. This did not require changing the DQN algorithm or tuning toward a preferred outcome.
+## Reproducibility as an engineering feature
 
-Formal nominal evaluation remains deterministic. A separate robustness mode produces legitimate alternate trajectories by changing only a collision-checked, seeded initial pose; it never injects random actions into a learned policy. Development generalization remains inspectable, while a separate road course is gated as a one-time blind final test. That separation prevents repeated development feedback from being mistaken for unseen-test evidence. The final conclusions remain intentionally open until equal-budget local runs across multiple seeds supply evidence.
+The final pipeline treats reproducibility as part of the product rather than a note added afterward:
+
+- Training, replay sampling, evaluation scenarios, and the random baseline use explicit seeds.
+- `checkpoint/latest` preserves networks, optimizer, replay, counters, exploration state, and RNG state for exact resume.
+- `checkpoint/best` preserves the strongest policy selected only by deterministic training-track validation.
+- Development layouts cannot enter model selection, and the blind final circuit requires explicit opt-in.
+- Raw episode/evaluation rows remain available while compact derived artifacts support review.
+- Resume duplicates are normalized only after substantive equivalence is verified; conflicting evidence raises an error.
+
+This design proved useful during the final experiment. A Windows restart interrupted one run, which resumed successfully. All six runs also reached their strongest validated policy before their final episode, confirming the value of separating “latest” from “best.”
+
+## What the experiment taught
+
+Both representations achieved 100% nominal completion on the three training tracks and exceeded 80% completion under bounded initial-pose perturbations. The controlled comparison also produced three practical findings.
+
+First, additional state was not automatically better. Sensor-only reached the 75% maximum-progress threshold in about 6.9k environment steps on average, versus 13.6k for track-aware, and transferred more effectively to the development layouts. One possible interpretation is that the compact observation encouraged geometry-reactive behavior while next-gate features made specialization easier. The experiment identifies the difference but does not prove that mechanism.
+
+Second, validation-based model selection was essential. Strong policies appeared well before episode 2,000 in every run, so selecting the last snapshot would have understated what each training process learned.
+
+Third, mastery of three fixed layouts did not automatically produce full zero-shot completion on a substantially more complex blind circuit. Both DQNs progressed farther than random, but neither completed the lap. The strongest next step is therefore broader experience, not simply extending the same training runs.
+
+## AI Driver 2.0
+
+### Diverse and procedural training
+
+A second iteration would prioritize environment diversity. Procedural layouts could vary road width, corner radius, straight length, left/right sequencing, chicanes, checkpoint placement, and starting pose. Domain randomization would expose the policy to a distribution of geometry, while a curriculum could introduce complexity gradually. The goal would be to reward reusable driving behavior instead of specialization to three circuits.
+
+### PPO
+
+Proximal Policy Optimization directly learns a policy and constrains the size of policy updates, a design commonly used for stable reinforcement-learning optimization. It could support a richer policy than the current discrete value-based controller, but it would not automatically solve generalization; track diversity and evaluation discipline would still matter.
+
+### SAC and continuous control
+
+Soft Actor-Critic is an off-policy actor-critic algorithm suited to continuous control and explicitly encourages useful exploration through an entropy objective. A SAC-based version could replace five discrete actions with continuous steering, throttle, and braking. That would make corner entry, speed control, and recovery behavior more physically expressive.
+
+### Memory only if evidence supports it
+
+Repeated nominal trajectories are expected from a deterministic memoryless policy given the same initial state. Recurrence or an LSTM should be introduced only if future experiments show that temporal history resolves partial observability that the current state cannot.
+
+## Conclusion
+
+The project demonstrates the full engineering loop: build a simulator, define a controlled hypothesis, implement reproducible learning and model selection, protect evaluation splits, recover from interruption, publish the evidence, and use the result to choose the next architecture deliberately.
+
+Increasing training duration alone is not the most promising path to stronger zero-shot generalization. AI Driver 2.0 would prioritize diverse environments and richer policy learning before increasing compute.

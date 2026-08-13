@@ -1,0 +1,534 @@
+{
+  "provenance": {
+    "authoritative_experiment": "results/final-portfolio-experiment",
+    "profile": "portfolio",
+    "training_seeds": [
+      7,
+      17,
+      27
+    ],
+    "evaluation_seeds": [
+      101,
+      202,
+      303
+    ],
+    "robustness_seeds": [
+      401,
+      402,
+      403,
+      404,
+      405
+    ],
+    "source_runs": [
+      "sensor_only-seed-7",
+      "sensor_only-seed-17",
+      "sensor_only-seed-27",
+      "track_aware-seed-7",
+      "track_aware-seed-17",
+      "track_aware-seed-27"
+    ],
+    "raw_artifacts_preserved": true
+  },
+  "training_scale": {
+    "runs": 6,
+    "logical_training_episodes": 12000,
+    "environment_steps": 2062856,
+    "training_updates": 2050862,
+    "aggregate_recorded_training_seconds": 19542.581112699998
+  },
+  "training_data_normalization": {
+    "sensor_only-seed-7": {
+      "raw_rows": 2000,
+      "logical_episodes": 2000,
+      "duplicate_rows_removed_from_derived_metrics": 0
+    },
+    "sensor_only-seed-17": {
+      "raw_rows": 2000,
+      "logical_episodes": 2000,
+      "duplicate_rows_removed_from_derived_metrics": 0
+    },
+    "sensor_only-seed-27": {
+      "raw_rows": 2022,
+      "logical_episodes": 2000,
+      "duplicate_rows_removed_from_derived_metrics": 22
+    },
+    "track_aware-seed-7": {
+      "raw_rows": 2000,
+      "logical_episodes": 2000,
+      "duplicate_rows_removed_from_derived_metrics": 0
+    },
+    "track_aware-seed-17": {
+      "raw_rows": 2000,
+      "logical_episodes": 2000,
+      "duplicate_rows_removed_from_derived_metrics": 0
+    },
+    "track_aware-seed-27": {
+      "raw_rows": 2000,
+      "logical_episodes": 2000,
+      "duplicate_rows_removed_from_derived_metrics": 0
+    }
+  },
+  "progress_threshold_definition": "First training episode whose maximum ordered-gate track progress reaches at least 0.75; the episode does not need to complete.",
+  "training_efficiency": {
+    "sensor_only-seed-7": {
+      "episodes_to_first_completion": 173,
+      "environment_steps_to_first_completion": 22197,
+      "episodes_to_75_percent_progress": 67,
+      "environment_steps_to_75_percent_progress": 7649,
+      "wall_clock_seconds_to_75_percent_progress": 53.401991100001396,
+      "final_20_episode_mean_reward": -5.602839964712971,
+      "final_20_episode_mean_progress": 0.5011283230967568
+    },
+    "sensor_only-seed-17": {
+      "episodes_to_first_completion": 83,
+      "environment_steps_to_first_completion": 8829,
+      "episodes_to_75_percent_progress": 62,
+      "environment_steps_to_75_percent_progress": 6771,
+      "wall_clock_seconds_to_75_percent_progress": 42.65359360000002,
+      "final_20_episode_mean_reward": -16.59746017111538,
+      "final_20_episode_mean_progress": 0.3318395132998312
+    },
+    "sensor_only-seed-27": {
+      "episodes_to_first_completion": 55,
+      "environment_steps_to_first_completion": 6285,
+      "episodes_to_75_percent_progress": 55,
+      "environment_steps_to_75_percent_progress": 6285,
+      "wall_clock_seconds_to_75_percent_progress": 37.483449800001836,
+      "final_20_episode_mean_reward": 23.91711226404286,
+      "final_20_episode_mean_progress": 0.5548612264042803
+    },
+    "track_aware-seed-7": {
+      "episodes_to_first_completion": 73,
+      "environment_steps_to_first_completion": 11382,
+      "episodes_to_75_percent_progress": 73,
+      "environment_steps_to_75_percent_progress": 11382,
+      "wall_clock_seconds_to_75_percent_progress": 96.94224009999743,
+      "final_20_episode_mean_reward": -5.105763603638002,
+      "final_20_episode_mean_progress": 0.44277363963619953
+    },
+    "track_aware-seed-17": {
+      "episodes_to_first_completion": 172,
+      "environment_steps_to_first_completion": 16580,
+      "episodes_to_75_percent_progress": 172,
+      "environment_steps_to_75_percent_progress": 16580,
+      "wall_clock_seconds_to_75_percent_progress": 129.06917479999902,
+      "final_20_episode_mean_reward": -20.933289079004545,
+      "final_20_episode_mean_progress": 0.19087109209954561
+    },
+    "track_aware-seed-27": {
+      "episodes_to_first_completion": 101,
+      "environment_steps_to_first_completion": 12907,
+      "episodes_to_75_percent_progress": 101,
+      "environment_steps_to_75_percent_progress": 12907,
+      "wall_clock_seconds_to_75_percent_progress": 105.93686519999756,
+      "final_20_episode_mean_reward": 38.55844904925955,
+      "final_20_episode_mean_progress": 0.7099987710102162
+    }
+  },
+  "model_selection": {
+    "sensor_only-seed-7": {
+      "best_validation_episode": 450,
+      "best_validation_environment_step": 64344,
+      "latest_episode": 2000,
+      "final_policy_worse_than_best": true
+    },
+    "sensor_only-seed-17": {
+      "best_validation_episode": 475,
+      "best_validation_environment_step": 81965,
+      "latest_episode": 2000,
+      "final_policy_worse_than_best": true
+    },
+    "sensor_only-seed-27": {
+      "best_validation_episode": 250,
+      "best_validation_environment_step": 47247,
+      "latest_episode": 2000,
+      "final_policy_worse_than_best": true
+    },
+    "track_aware-seed-7": {
+      "best_validation_episode": 1400,
+      "best_validation_environment_step": 224180,
+      "latest_episode": 2000,
+      "final_policy_worse_than_best": true
+    },
+    "track_aware-seed-17": {
+      "best_validation_episode": 1025,
+      "best_validation_environment_step": 199509,
+      "latest_episode": 2000,
+      "final_policy_worse_than_best": true
+    },
+    "track_aware-seed-27": {
+      "best_validation_episode": 950,
+      "best_validation_environment_step": 159882,
+      "latest_episode": 2000,
+      "final_policy_worse_than_best": true
+    }
+  },
+  "evaluation": {
+    "dqn:sensor_only": {
+      "training": {
+        "episodes": 27,
+        "completion_rate": 1.0,
+        "mean_track_progress": 1.0,
+        "median_track_progress": 1.0,
+        "worst_case_track_progress": 1.0,
+        "collision_rate": 0.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": 83.03111111111112,
+        "mean_episode_length": 196.88888888888889,
+        "mean_successful_completion_steps": 196.88888888888889,
+        "median_successful_completion_steps": 226.0,
+        "mean_simulated_completion_seconds": 6.562962962962962,
+        "median_simulated_completion_seconds": 7.533333333333333
+      },
+      "training_robustness": {
+        "episodes": 45,
+        "completion_rate": 0.8222222222222222,
+        "mean_track_progress": 0.8778278949249038,
+        "median_track_progress": 1.0,
+        "worst_case_track_progress": 0.10758150901453398,
+        "collision_rate": 0.1111111111111111,
+        "stall_rate": 0.06666666666666667,
+        "mean_episode_reward": 66.43000112151559,
+        "mean_episode_length": 200.2888888888889,
+        "mean_successful_completion_steps": 201.35135135135135,
+        "median_successful_completion_steps": 227.0,
+        "mean_simulated_completion_seconds": 6.711711711711711,
+        "median_simulated_completion_seconds": 7.566666666666666
+      },
+      "development": {
+        "episodes": 18,
+        "completion_rate": 0.3333333333333333,
+        "mean_track_progress": 0.6398533671164952,
+        "median_track_progress": 0.81825642354705,
+        "worst_case_track_progress": 0.04050577896280572,
+        "collision_rate": 0.6666666666666666,
+        "stall_rate": 0.0,
+        "mean_episode_reward": 26.931867004498287,
+        "mean_episode_length": 113.33333333333333,
+        "mean_successful_completion_steps": 120.0,
+        "median_successful_completion_steps": 120.0,
+        "mean_simulated_completion_seconds": 4.0,
+        "median_simulated_completion_seconds": 4.0
+      },
+      "development_robustness": {
+        "episodes": 30,
+        "completion_rate": 0.3,
+        "mean_track_progress": 0.588410588146015,
+        "median_track_progress": 0.7217941756827206,
+        "worst_case_track_progress": 0.023481035633952225,
+        "collision_rate": 0.7,
+        "stall_rate": 0.0,
+        "mean_episode_reward": 21.64568276916989,
+        "mean_episode_length": 106.53333333333333,
+        "mean_successful_completion_steps": 120.55555555555556,
+        "median_successful_completion_steps": 120.0,
+        "mean_simulated_completion_seconds": 4.018518518518518,
+        "median_simulated_completion_seconds": 4.0
+      },
+      "final_blind": {
+        "episodes": 9,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.15324068577388222,
+        "median_track_progress": 0.18860290312704792,
+        "worst_case_track_progress": 0.008160963219084712,
+        "collision_rate": 0.6666666666666666,
+        "stall_rate": 0.3333333333333333,
+        "mean_episode_reward": -10.060926475594503,
+        "mean_episode_length": 159.33333333333334,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "final_blind_robustness": {
+        "episodes": 15,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.11605916309503904,
+        "median_track_progress": 0.10874253151928098,
+        "worst_case_track_progress": 0.009013466128669437,
+        "collision_rate": 0.9333333333333333,
+        "stall_rate": 0.06666666666666667,
+        "mean_episode_reward": -17.901239481079706,
+        "mean_episode_length": 72.46666666666667,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "overall": {
+        "episodes": 54,
+        "completion_rate": 0.6111111111111112,
+        "mean_track_progress": 0.7388245700011454,
+        "median_track_progress": 1.0,
+        "worst_case_track_progress": 0.008160963219084712,
+        "collision_rate": 0.3333333333333333,
+        "stall_rate": 0.05555555555555555,
+        "mean_episode_reward": 48.816023477789244,
+        "mean_episode_length": 162.77777777777777,
+        "mean_successful_completion_steps": 182.9090909090909,
+        "median_successful_completion_steps": 223.0,
+        "mean_simulated_completion_seconds": 6.096969696969697,
+        "median_simulated_completion_seconds": 7.433333333333334
+      },
+      "robustness_overall": {
+        "episodes": 90,
+        "completion_rate": 0.5111111111111111,
+        "mean_track_progress": 0.6543940040269633,
+        "median_track_progress": 1.0,
+        "worst_case_track_progress": 0.009013466128669437,
+        "collision_rate": 0.4444444444444444,
+        "stall_rate": 0.044444444444444446,
+        "mean_episode_reward": 37.44668823696781,
+        "mean_episode_length": 147.73333333333332,
+        "mean_successful_completion_steps": 185.54347826086956,
+        "median_successful_completion_steps": 225.5,
+        "mean_simulated_completion_seconds": 6.184782608695652,
+        "median_simulated_completion_seconds": 7.516666666666667
+      }
+    },
+    "dqn:track_aware": {
+      "training": {
+        "episodes": 27,
+        "completion_rate": 1.0,
+        "mean_track_progress": 1.0,
+        "median_track_progress": 1.0,
+        "worst_case_track_progress": 1.0,
+        "collision_rate": 0.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": 82.95111111111112,
+        "mean_episode_length": 204.88888888888889,
+        "mean_successful_completion_steps": 204.88888888888889,
+        "median_successful_completion_steps": 239.0,
+        "mean_simulated_completion_seconds": 6.82962962962963,
+        "median_simulated_completion_seconds": 7.966666666666667
+      },
+      "training_robustness": {
+        "episodes": 45,
+        "completion_rate": 0.8444444444444444,
+        "mean_track_progress": 0.9139141403321976,
+        "median_track_progress": 1.0,
+        "worst_case_track_progress": 0.2362561187704916,
+        "collision_rate": 0.15555555555555556,
+        "stall_rate": 0.0,
+        "mean_episode_reward": 67.92408899336336,
+        "mean_episode_length": 198.44444444444446,
+        "mean_successful_completion_steps": 221.68421052631578,
+        "median_successful_completion_steps": 241.5,
+        "mean_simulated_completion_seconds": 7.389473684210526,
+        "median_simulated_completion_seconds": 8.05
+      },
+      "development": {
+        "episodes": 18,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.2646357270421589,
+        "median_track_progress": 0.20761574378380837,
+        "worst_case_track_progress": 0.020939219475598226,
+        "collision_rate": 0.6666666666666666,
+        "stall_rate": 0.3333333333333333,
+        "mean_episode_reward": -7.026605233506986,
+        "mean_episode_length": 217.0,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "development_robustness": {
+        "episodes": 30,
+        "completion_rate": 0.03333333333333333,
+        "mean_track_progress": 0.2950224396903357,
+        "median_track_progress": 0.22936895716198052,
+        "worst_case_track_progress": 0.009434185450690236,
+        "collision_rate": 0.6666666666666666,
+        "stall_rate": 0.3,
+        "mean_episode_reward": -3.984164596377572,
+        "mean_episode_length": 191.3,
+        "mean_successful_completion_steps": 126.0,
+        "median_successful_completion_steps": 126.0,
+        "mean_simulated_completion_seconds": 4.2,
+        "median_simulated_completion_seconds": 4.2
+      },
+      "final_blind": {
+        "episodes": 9,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.13200716771445037,
+        "median_track_progress": 0.09407236699079863,
+        "worst_case_track_progress": 0.043143577260488244,
+        "collision_rate": 1.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": -17.556594989522164,
+        "mean_episode_length": 54.333333333333336,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "final_blind_robustness": {
+        "episodes": 15,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.13402159541654654,
+        "median_track_progress": 0.09487517397859957,
+        "worst_case_track_progress": 0.051289727277478124,
+        "collision_rate": 1.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": -16.893615157864634,
+        "mean_episode_length": 56.333333333333336,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "overall": {
+        "episodes": 54,
+        "completion_rate": 0.5,
+        "mean_track_progress": 0.610213103633128,
+        "median_track_progress": 0.7714475787145949,
+        "worst_case_track_progress": 0.020939219475598226,
+        "collision_rate": 0.3888888888888889,
+        "stall_rate": 0.1111111111111111,
+        "mean_episode_reward": 36.20725464613287,
+        "mean_episode_length": 183.83333333333334,
+        "mean_successful_completion_steps": 204.88888888888889,
+        "median_successful_completion_steps": 239.0,
+        "mean_simulated_completion_seconds": 6.82962962962963,
+        "median_simulated_completion_seconds": 7.966666666666667
+      },
+      "robustness_overall": {
+        "episodes": 90,
+        "completion_rate": 0.43333333333333335,
+        "mean_track_progress": 0.577634815965635,
+        "median_track_progress": 0.5341658514196883,
+        "worst_case_track_progress": 0.009434185450690236,
+        "collision_rate": 0.4666666666666667,
+        "stall_rate": 0.1,
+        "mean_episode_reward": 29.818387104911707,
+        "mean_episode_length": 172.37777777777777,
+        "mean_successful_completion_steps": 219.23076923076923,
+        "median_successful_completion_steps": 241.0,
+        "mean_simulated_completion_seconds": 7.3076923076923075,
+        "median_simulated_completion_seconds": 8.033333333333333
+      }
+    },
+    "random:none": {
+      "training": {
+        "episodes": 9,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.14731214575990756,
+        "median_track_progress": 0.1554057038830238,
+        "worst_case_track_progress": 0.05913284043529441,
+        "collision_rate": 1.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": -23.442534000634765,
+        "mean_episode_length": 102.55555555555556,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "training_robustness": {
+        "episodes": 15,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.17058192940482736,
+        "median_track_progress": 0.15193758817529132,
+        "worst_case_track_progress": 0.05105978523738584,
+        "collision_rate": 1.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": -22.07875805559217,
+        "mean_episode_length": 110.86666666666666,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "development": {
+        "episodes": 6,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.1703423024286117,
+        "median_track_progress": 0.1353111032144941,
+        "worst_case_track_progress": 0.01655100235665857,
+        "collision_rate": 1.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": -20.10115408266541,
+        "mean_episode_length": 96.66666666666667,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "development_robustness": {
+        "episodes": 10,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.12368364725253034,
+        "median_track_progress": 0.10913506643103671,
+        "worst_case_track_progress": 0.017597340183345928,
+        "collision_rate": 1.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": -21.662594316026077,
+        "mean_episode_length": 89.3,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "final_blind": {
+        "episodes": 3,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.05005163276119871,
+        "median_track_progress": 0.04699199398736796,
+        "worst_case_track_progress": 0.016014698293162453,
+        "collision_rate": 1.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": -23.589483672388013,
+        "mean_episode_length": 75.66666666666667,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "final_blind_robustness": {
+        "episodes": 5,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.06501502130416291,
+        "median_track_progress": 0.055382887235140205,
+        "worst_case_track_progress": 0.017609018681413385,
+        "collision_rate": 1.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": -23.23768089898847,
+        "mean_episode_length": 88.4,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "overall": {
+        "episodes": 18,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.1387787791496908,
+        "median_track_progress": 0.12731673863945753,
+        "worst_case_track_progress": 0.016014698293162453,
+        "collision_rate": 1.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": -22.353232306603857,
+        "mean_episode_length": 96.11111111111111,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      },
+      "robustness_overall": {
+        "episodes": 30,
+        "completion_rate": 0.0,
+        "mean_track_progress": 0.13735468400395096,
+        "median_track_progress": 0.12197116843017321,
+        "worst_case_track_progress": 0.017597340183345928,
+        "collision_rate": 1.0,
+        "stall_rate": 0.0,
+        "mean_episode_reward": -22.133190616302855,
+        "mean_episode_length": 99.93333333333334,
+        "mean_successful_completion_steps": null,
+        "median_successful_completion_steps": null,
+        "mean_simulated_completion_seconds": null,
+        "median_simulated_completion_seconds": null
+      }
+    }
+  }
+}

@@ -15,7 +15,7 @@ env/
 checkpoints/
 models/
 metrics/
-results/
+/results/
 *.keras
 *.h5
 *.log
