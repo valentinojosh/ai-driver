@@ -18,6 +18,9 @@ from .scenarios import nominal_scenario, robustness_scenario
 EVALUATION_FIELDS = (
     "policy",
     "variant",
+    "source_run",
+    "training_seed",
+    "checkpoint_role",
     "evaluation_mode",
     "split",
     "track_id",
@@ -69,6 +72,9 @@ def evaluate_policy(
     max_episode_steps: int = 1_500,
     robustness: bool = False,
     random_policy_seed: int = 50_001,
+    source_run: str = "",
+    training_seed: int | str = "",
+    checkpoint_role: str = "",
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for track_index, track in enumerate(tracks):
@@ -93,6 +99,9 @@ def evaluate_policy(
                 {
                     "policy": policy,
                     "variant": variant,
+                    "source_run": source_run,
+                    "training_seed": training_seed,
+                    "checkpoint_role": checkpoint_role,
                     "evaluation_mode": "robustness" if robustness else "nominal",
                     "split": split,
                     "track_id": info["track_id"],
@@ -190,6 +199,9 @@ def evaluate_agent(
     device: str = "/CPU:0",
     max_episode_steps: int = 1_500,
     robustness: bool = False,
+    source_run: str = "",
+    training_seed: int | str = "",
+    checkpoint_role: str = "best",
 ) -> list[dict[str, Any]]:
     agent = DQNAgent.load(checkpoint, device=device, epsilon=0.0, resume_training=False)
     return evaluate_policy(
@@ -202,4 +214,7 @@ def evaluate_agent(
         split=split,
         max_episode_steps=max_episode_steps,
         robustness=robustness,
+        source_run=source_run,
+        training_seed=training_seed,
+        checkpoint_role=checkpoint_role,
     )

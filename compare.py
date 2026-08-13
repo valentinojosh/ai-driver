@@ -105,6 +105,9 @@ def main() -> None:
                         device=device,
                         max_episode_steps=config.max_episode_steps,
                         robustness=robustness,
+                        source_run=run_directory.name,
+                        training_seed=config.seed,
+                        checkpoint_role="best",
                     )
                 )
     for split, tracks in evaluation_splits(args.include_final_test):

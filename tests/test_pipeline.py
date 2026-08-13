@@ -11,7 +11,7 @@ pytest.importorskip("tensorflow")
 
 from ai_driver.dqn import DQNAgent, DQNConfig
 from ai_driver.evaluation import aggregate, evaluate_agent, evaluate_policy, random_policy, write_evaluation
-from ai_driver.reporting import generate_report
+from ai_driver.reporting import annotate_evaluation_provenance, generate_report, normalize_training_rows
 from ai_driver.runtime import DEVELOPMENT_TRACKS, FINAL_BLIND_TRACKS, TRAIN_TRACKS, ensure_evaluation_split
 from ai_driver.training import TrainingConfig, best_checkpoint_path, latest_checkpoint_path, train, write_training_row
 from ai_driver.validation import ensure_training_only, run_validation, validation_rank
@@ -26,6 +26,50 @@ def test_training_metric_serialization(tmp_path) -> None:
     assert row["episode"] == "2"
     assert row["episode_reward"] == "1.5"
     assert row["completed"] == "False"
+
+
+def test_resumed_training_duplicates_keep_first_equivalent_row() -> None:
+    rows = [
+        {"episode": "3", "episode_reward": "1.5", "elapsed_seconds": "9.0"},
+        {"episode": "2", "episode_reward": "1.0", "elapsed_seconds": "8.0"},
+        {"episode": "3", "episode_reward": "1.5", "elapsed_seconds": "9.4"},
+    ]
+    normalized = normalize_training_rows(rows)
+    assert [row["episode"] for row in normalized] == ["2", "3"]
+    assert normalized[1]["elapsed_seconds"] == "9.0"
+
+
+def test_resumed_training_duplicates_reject_substantive_conflict() -> None:
+    rows = [
+        {"episode": "3", "episode_reward": "1.5", "elapsed_seconds": "9.0"},
+        {"episode": "3", "episode_reward": "2.5", "elapsed_seconds": "9.4"},
+    ]
+    with pytest.raises(ValueError, match="Conflicting duplicate training metrics"):
+        normalize_training_rows(rows)
+
+
+def test_legacy_evaluation_provenance_is_derived_from_runner_order() -> None:
+    config = {
+        "training_seeds": [7],
+        "training_tracks": ["train.json"],
+        "development_tracks": [],
+        "final_blind_tracks": [],
+        "include_final_test": False,
+        "episodes_per_track": 1,
+        "robustness_episodes_per_track": 1,
+    }
+    rows = [
+        {"policy": "dqn", "variant": variant}
+        for variant in ("sensor_only", "sensor_only", "track_aware", "track_aware")
+    ]
+    annotated = annotate_evaluation_provenance(rows, config)
+    assert [row["source_run"] for row in annotated] == [
+        "sensor_only-seed-7",
+        "sensor_only-seed-7",
+        "track_aware-seed-7",
+        "track_aware-seed-7",
+    ]
+    assert all(row["checkpoint_role"] == "best" for row in annotated)
 
 
 def test_evaluation_aggregation_has_precise_rates() -> None:
@@ -61,9 +105,20 @@ def test_evaluate_agent_disables_exploration(monkeypatch) -> None:
             return 3
 
     monkeypatch.setattr("ai_driver.evaluation.DQNAgent.load", lambda *args, **kwargs: FakeAgent())
-    rows = evaluate_agent(TRAIN_TRACKS[0], [TRAIN_TRACKS[0]], seeds=[1], episodes_per_track=1, split="training", max_episode_steps=2)
+    rows = evaluate_agent(
+        TRAIN_TRACKS[0],
+        [TRAIN_TRACKS[0]],
+        seeds=[1],
+        episodes_per_track=1,
+        split="training",
+        max_episode_steps=2,
+        source_run="track_aware-seed-1",
+        training_seed=1,
+    )
     assert rows
     assert calls and not any(calls)
+    assert rows[0]["source_run"] == "track_aware-seed-1"
+    assert rows[0]["training_seed"] == 1
 
 
 def test_headless_training_and_resume_write_metrics(tmp_path) -> None:
@@ -171,7 +226,7 @@ def test_comparison_finishes_all_training_before_evaluation(tmp_path, monkeypatc
         compare,
         "profile_config",
         lambda variant, profile, seed, device: SimpleNamespace(
-            variant=variant, episodes=1, max_episode_steps=2
+            variant=variant, episodes=1, max_episode_steps=2, seed=seed
         ),
     )
     monkeypatch.setattr(compare, "train", lambda config, run, resume: events.append(f"train:{config.variant}"))
@@ -248,6 +303,7 @@ def test_comparison_report_generation(tmp_path) -> None:
     write_evaluation(tmp_path, rows)
     summary = generate_report(tmp_path)
     assert summary["training_efficiency"]["sensor_only-seed-7"]["episodes_to_75_percent_progress"] == 1
+    assert "does not need to complete" in summary["progress_threshold_definition"]
     assert (tmp_path / "comparison.md").exists()
     assert "Blind final generalization" not in (tmp_path / "comparison.md").read_text(encoding="utf-8")
     assert (tmp_path / "charts" / "reward-vs-steps.png").exists()
