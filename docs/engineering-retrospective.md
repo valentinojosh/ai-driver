@@ -37,7 +37,7 @@ A second iteration would prioritize environment diversity. Procedural layouts co
 
 ### PPO
 
-Proximal Policy Optimization directly learns a policy and constrains the size of policy updates, a design commonly used for stable reinforcement-learning optimization. It could support a richer policy than the current discrete value-based controller, but it would not automatically solve generalization; track diversity and evaluation discipline would still matter.
+Proximal Policy Optimization directly learns a policy and limits how aggressively that policy changes between updates, helping make reinforcement-learning optimization more stable. It could support a richer policy than the current discrete value-based controller, but it would not automatically solve generalization; track diversity and evaluation discipline would still matter.
 
 ### SAC and continuous control
 

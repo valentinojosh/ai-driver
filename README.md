@@ -74,7 +74,7 @@ Both DQN variants mastered the nominal training layouts and retained strong comp
 
 ![Nominal and perturbed-start completion rates on the training tracks](docs/images/training-robustness-completion.png)
 
-The simpler sensor-only representation also learned more efficiently in this experiment. Its first episode reaching at least 75% maximum ordered-gate progress occurred after approximately **6.9k environment steps on average**, compared with **13.6k** for track-aware—about twice the sample efficiency under this controlled setup.
+The simpler sensor-only representation also learned more efficiently in this experiment. Its first episode reaching at least 75% maximum ordered-gate progress occurred after approximately **6.9k environment steps on average**, compared with **13.6k** for track-aware, roughly half as many environment steps under this controlled setup.
 
 ![Environment steps to the first training episode reaching 75 percent maximum progress](docs/images/sample-efficiency.png)
 
