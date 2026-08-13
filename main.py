@@ -1,59 +1,49 @@
-from pyglet import app
-from game_objects.car import Car
-from ai.ai_controller import AIController
-from controls import Controls
-from window import GameWindow
-from game_objects.Track.track import Track
+"""Launch the interactive AI Driver application."""
 
-# Initialize the game window
-window = GameWindow()
+from __future__ import annotations
 
-# Initialize Controls and attach to the window
-controls = Controls()
-controls.attach_to_window(window.get_window())
+import argparse
+from pathlib import Path
 
-# Initialize the Track and load it
-track = Track(batch=window.get_batch())
-
-# Load start point from track
-start_point = track.start_point
-
-# Create the car
-car = Car(start_point[0], start_point[1], window.get_car_image(), window.get_batch(), scale=0.05)
-
-# Define state and action sizes for the AI
-state_size = 9  # 8 ray distances + 1 velocity
-action_size = 5  # Accelerate, Decelerate, Turn Left, Turn Right, Do Nothing
-
-# Initialize AI Controller
-ai_controller = AIController(state_size=state_size, action_size=action_size)
+ROOT = Path(__file__).resolve().parent
 
 
-def update(dt):
-    """
-    Update the game state on each frame.
-
-    Args:
-        dt (float): Time elapsed since the last frame.
-    """
-    if controls.is_ai_enabled():
-        car.update(dt, {}, track.get_track_data(), ai_controller=ai_controller)
-    else:
-        manual_input = controls.get_manual_input()
-        car.update(dt, manual_input, track.get_track_data())
-
-
-@window.get_window().event
-def on_draw():
-    """
-    Render the game window.
-    """
-    window.get_window().clear()
-    window.get_batch().draw()
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Drive manually or replay a trained DQN policy")
+    parser.add_argument("--track", type=Path, default=ROOT / "tracks" / "train" / "oval.json")
+    parser.add_argument("--model", type=Path, help="Checkpoint directory for deterministic AI playback")
+    parser.add_argument("--variant", choices=("sensor_only", "track_aware"), help="Verify the loaded checkpoint variant")
+    parser.add_argument("--robustness", action="store_true", help="Use a safe seeded start perturbation")
+    parser.add_argument("--scenario-seed", type=int, default=401)
+    parser.add_argument(
+        "--include-final-test",
+        action="store_true",
+        help="Allow a trained checkpoint to run on the blind final track",
+    )
+    return parser.parse_args()
 
 
-# Schedule updates
-window.schedule_update(update)
+def ensure_playback_allowed(track: Path, model: Path | None, include_final_test: bool) -> None:
+    """Keep manual final-track driving open while gating learned-policy playback."""
+    if model is None:
+        return
+    from ai_driver.runtime import track_split
 
-# Run the game loop
-app.run()
+    if track_split(track) == "final_blind" and not include_final_test:
+        raise SystemExit(
+            "Trained-model playback on the blind final track requires --include-final-test"
+        )
+
+
+def main() -> None:
+    args = parse_args()
+    track = args.track if args.track.is_absolute() else ROOT / args.track
+    model = None if args.model is None else (args.model if args.model.is_absolute() else ROOT / args.model)
+    ensure_playback_allowed(track, model, args.include_final_test)
+    from ai_driver.app import run
+
+    run(track, model, args.variant, args.robustness, args.scenario_seed)
+
+
+if __name__ == "__main__":
+    main()
